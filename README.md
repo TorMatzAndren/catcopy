@@ -588,3 +588,29 @@ yet implemented.
 
 Stdin, command execution, batches and SSH text
 transport retain their existing behavior.
+
+## Pipeline status output
+
+Successful stdin capture is silent by default.
+
+    command 2>&1 | tee >(c)
+
+This prevents asynchronous clipboard confirmations from
+interfering with the next interactive shell prompt.
+
+Explicit file and command operations retain their
+normal confirmations.
+
+Suppress successful operation messages:
+
+    c --quiet README.md
+
+Enable stdin capture confirmations:
+
+    command | c --verbose
+
+Errors remain visible regardless of the status mode.
+
+Bash process substitution is asynchronous. A returned
+shell prompt does not itself guarantee that the
+clipboard update has completed.

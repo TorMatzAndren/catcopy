@@ -80,6 +80,7 @@ make_temp() {
 
 BACKEND="auto"
 FILE_MODE="auto"
+STATUS_MODE="auto"
 DESTINATION="auto"
 REMOTE_HOST=""
 SHOW_BACKENDS=0
@@ -91,7 +92,9 @@ DEFAULT_REMOTE_DISPLAY="${C_REMOTE_DISPLAY:-:0.0}"
 DEFAULT_REMOTE_SESSION="${C_REMOTE_SESSION:-x11}"
 
 log_message() {
-  echo "$*" >&2
+  if [[ "$STATUS_MODE" != quiet ]]; then
+    echo "$*" >&2
+  fi
 }
 
 backend_available() {
@@ -432,6 +435,14 @@ Batch mode:
       Print the batch file path.
 
 Options:
+  --quiet
+      Suppress successful operation status messages.
+      Errors remain visible.
+
+  --verbose
+      Enable successful operation status messages,
+      including stdin capture.
+
   --backends
       Show detected clipboard backends, environment variables, priority order,
       selected auto backend, and remote defaults.
@@ -470,6 +481,8 @@ Notes:
   Explicit --file requires a compatible clipboard.
   Remote binary attachments are not yet supported.
   Stdin and normal command mode capture raw output.
+  Successful stdin capture is silent by default.
+  Use --verbose to display stdin capture confirmations.
   Batch mode removes common ANSI terminal control sequences by default;
   --raw preserves command output bytes exactly (batch framing remains text).
   Remote mode requires SSH access to HOST and a working catcopy install there.
@@ -617,6 +630,13 @@ copy_files() {
 }
 
 copy_stdin() {
+  # Process substitution can outlive the foreground
+  # command. Successful stdin capture must not disturb
+  # an already displayed interactive shell prompt.
+  if [[ "$STATUS_MODE" == auto ]]; then
+    STATUS_MODE=quiet
+  fi
+
   local tmp_payload
   make_temp stdin; tmp_payload="$REPLY"
 
@@ -639,7 +659,7 @@ copy_command() {
 
   # A failed command with no captured output must not erase the clipboard.
   if [[ "$status" -ne 0 && ! -s "$tmp_payload" ]]; then
-    log_message "Command failed without output (status $status); destination unchanged"
+    echo "Command failed without output (status $status); destination unchanged" >&2
     return "$status"
   fi
 
@@ -800,6 +820,14 @@ handle_batch() {
 parse_global_options() {
   while [[ $# -gt 0 ]]; do
     case "${1:-}" in
+      --quiet)
+        STATUS_MODE=quiet
+        shift
+        ;;
+      --verbose)
+        STATUS_MODE=verbose
+        shift
+        ;;
       --stdout)
         DESTINATION="stdout"
         shift
