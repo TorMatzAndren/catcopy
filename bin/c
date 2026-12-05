@@ -79,6 +79,7 @@ make_temp() {
 }
 
 BACKEND="auto"
+FILE_MODE="auto"
 DESTINATION="auto"
 REMOTE_HOST=""
 SHOW_BACKENDS=0
@@ -119,10 +120,18 @@ backend_allowed_by_environment() {
 backend_command() {
   case "$1" in
     wl-copy)
-      wl-copy
+      if [[ "${2:-text}" == uri ]]; then
+        wl-copy --type text/uri-list
+      else
+        wl-copy
+      fi
       ;;
     xclip)
-      xclip -selection clipboard
+      if [[ "${2:-text}" == uri ]]; then
+        xclip -selection clipboard -t text/uri-list -i
+      else
+        xclip -selection clipboard
+      fi
       ;;
     xsel)
       xsel --clipboard --input
@@ -139,6 +148,7 @@ backend_command() {
 }
 
 select_auto_backend() {
+  local payload_type="${1:-text}"
   local priority="${CATCOPY_PRIORITY:-$DEFAULT_PRIORITY}"
   local backend
 
@@ -158,6 +168,13 @@ select_auto_backend() {
         ;;
     esac
 
+    if [[ "$payload_type" == uri ]]; then
+      case "$backend" in
+        xclip|wl-copy) ;;
+        *) continue ;;
+      esac
+    fi
+
     if backend_allowed_by_environment "$backend" && backend_available "$backend"; then
       echo "$backend"
       return 0
@@ -168,10 +185,11 @@ select_auto_backend() {
 }
 
 clipboard_copy() {
+  local payload_type="${1:-text}"
   local selected="$BACKEND"
 
   if [[ "$selected" == "auto" ]]; then
-    if ! selected="$(select_auto_backend)"; then
+    if ! selected="$(select_auto_backend "$payload_type")"; then
       echo "ERROR: no supported clipboard backend found." >&2
       echo "Use --stdout for terminal output, or install/configure a clipboard backend." >&2
       echo "Detected DISPLAY=${DISPLAY:-unset}, WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}" >&2
@@ -191,7 +209,17 @@ clipboard_copy() {
     exit 1
   fi
 
-  backend_command "$selected"
+  if [[ "$payload_type" == uri ]]; then
+    case "$selected" in
+      xclip|wl-copy) ;;
+      *)
+        echo "ERROR: backend does not support file references: $selected" >&2
+        return 1
+        ;;
+    esac
+  fi
+
+  backend_command "$selected" "$payload_type"
 }
 
 is_local_target() {
@@ -326,7 +354,14 @@ Purpose:
 
 Sources:
   c <file> [file2 ...]
-      Capture one or more files with transport headers.
+      Automatically select text or file-reference transport.
+      Mixed text/binary selections use file references.
+
+  c --file <file> [file2 ...]
+      Copy actual file references.
+
+  c --text <file> [file2 ...]
+      Explicitly force legacy text transport.
 
   command | c
       Capture stdin directly.
@@ -427,7 +462,13 @@ Environment:
       Default: x11
 
 Notes:
-  File mode adds transport headers.
+  Text file mode adds transport headers.
+  Binary file mode uses text/uri-list.
+  File references require xclip or wl-copy.
+  Original files must remain available until pasted.
+  Explicit --stdout preserves legacy framed file bytes.
+  Explicit --file requires a compatible clipboard.
+  Remote binary attachments are not yet supported.
   Stdin and normal command mode capture raw output.
   Batch mode removes common ANSI terminal control sequences by default;
   --raw preserves command output bytes exactly (batch framing remains text).
@@ -435,7 +476,120 @@ Notes:
 HELP
 }
 
+classify_files() {
+  python3 - "$@" <<'PYCLASSIFY'
+import codecs
+import subprocess
+import sys
+from pathlib import Path
+
+for name in sys.argv[1:]:
+    path = Path(name)
+
+    if path.stat().st_size == 0:
+        continue
+
+    encoding = subprocess.check_output(
+        [
+            "file", "--brief", "--dereference",
+            "--mime-encoding", "--", name
+        ],
+        text=True,
+    ).strip().lower()
+
+    if encoding not in {"us-ascii", "utf-8"}:
+        print("uri")
+        break
+
+    decoder = codecs.getincrementaldecoder(
+        "utf-8"
+    )(errors="strict")
+
+    try:
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                if b"\x00" in chunk:
+                    raise ValueError("Binary NUL")
+                decoder.decode(chunk)
+            decoder.decode(b"", final=True)
+
+    except (UnicodeDecodeError, ValueError):
+        print("uri")
+        break
+else:
+    print("text")
+PYCLASSIFY
+}
+
+make_uri_list() {
+  python3 - "$@" <<'PYURI'
+from pathlib import Path
+import sys
+
+for name in sys.argv[1:]:
+    path = Path(name).absolute()
+
+    if not path.is_file():
+        raise SystemExit(f"ERROR: invalid file: {name}")
+
+    sys.stdout.buffer.write(
+        path.as_uri().encode("ascii") + b"\r\n"
+    )
+PYURI
+}
+
+copy_file_references() {
+  local payload
+
+  if [[ "$DESTINATION" == stdout ]]; then
+    echo "ERROR: file references require a clipboard destination" >&2
+    return 1
+  fi
+
+  if [[ "$DESTINATION" == remote ]] &&
+      ! is_local_target "$REMOTE_HOST"; then
+    echo "ERROR: remote binary attachments are not implemented" >&2
+    return 1
+  fi
+
+  make_temp uris
+  payload="$REPLY"
+
+  make_uri_list "$@" > "$payload"
+
+  clipboard_copy uri < "$payload"
+
+  log_message "Copied file reference(s): $*"
+}
+
 copy_files() {
+  local input selected_mode
+
+  for input in "$@"; do
+    if [[ ! -f "$input" || ! -r "$input" ]]; then
+      echo "ERROR: missing or unreadable file: $input" >&2
+      return 1
+    fi
+  done
+
+  selected_mode="$FILE_MODE"
+
+  # Explicit stdout is a byte-preserving stream,
+  # not a desktop clipboard attachment operation.
+  if [[ "$DESTINATION" == stdout &&
+        "$selected_mode" == auto ]]; then
+    selected_mode=text
+  fi
+
+  if [[ "$selected_mode" == auto ]]; then
+    selected_mode="$(classify_files "$@")" || return 1
+  fi
+
+  if [[ "$selected_mode" == uri ]]; then
+    copy_file_references "$@"
+    return
+  fi
+
   local tmp_payload
   make_temp files; tmp_payload="$REPLY"
 
@@ -451,7 +605,7 @@ copy_files() {
       echo "PATH: $file"
       echo "NOTE: Do NOT include this header in any saved documents."
       echo "==============================================="
-      cat "$file"
+      cat -- "$file"
       echo
     done
   } > "$tmp_payload"
@@ -707,6 +861,23 @@ main() {
   fi
 
   case "${1:-}" in
+    --file|--text)
+      local mode="$1"
+      shift
+
+      [[ $# -gt 0 ]] || {
+        echo "ERROR: missing file operands" >&2
+        return 1
+      }
+
+      if [[ "$mode" == --file ]]; then
+        FILE_MODE=uri
+      else
+        FILE_MODE=text
+      fi
+
+      copy_files "$@"
+      ;;
     -h|--help|help)
       show_help
       ;;

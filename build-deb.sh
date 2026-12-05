@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 
-VERSION="${VERSION:-0.3.1}"
+VERSION="${VERSION:-0.4.0}"
 PACKAGE="catcopy"
 ARCH="all"
 
@@ -73,7 +73,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $ARCH
-Depends: bash, coreutils, util-linux, python3
+Depends: bash, coreutils, util-linux, python3, file
 Recommends: xclip | wl-clipboard | xsel
 Suggests: openssh-client
 Maintainer: Jarri Systems

@@ -548,3 +548,43 @@ Tor Matz Andrén
 https://jarri.systems
 
 https://www.gbsproductions.se
+
+## Content-aware file transport
+
+Catcopy automatically distinguishes ordinary UTF-8/ASCII
+text files from binary files when copying file operands
+to a clipboard.
+
+    c README.md
+    c archive.tar.gz
+    c image.png
+    c archive.tar.gz image.png
+
+Text files retain their existing transport headers.
+
+Binary files use native text/uri-list clipboard
+transport through xclip or wl-copy. Mixed text and
+binary selections are transported as file references.
+
+Explicit overrides:
+
+    c --file README.md
+    c --text README.md
+
+File references require the original files to remain
+available until the receiving application reads them.
+
+Automatic content detection uses libmagic (file)
+and complete UTF-8 validation. Detection is heuristic;
+use --file when exact file attachment semantics
+are required.
+
+Explicit --stdout preserves the original framed
+file-content stream, including binary bytes.
+
+Explicit --file requires a compatible clipboard
+destination. Remote binary file attachments are not
+yet implemented.
+
+Stdin, command execution, batches and SSH text
+transport retain their existing behavior.
