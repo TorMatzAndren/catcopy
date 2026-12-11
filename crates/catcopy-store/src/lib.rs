@@ -22,3 +22,9 @@ mod selection;
 pub mod media_format;
 
 pub mod bundle_format;
+
+mod bundle_selection;
+
+pub use bundle_selection::representation_overhead;
+
+pub use bundle_selection::BundleReader;

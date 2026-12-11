@@ -72,11 +72,7 @@ impl StoreDirectory {
         self.open_entry(&id.to_string(), Some(id))
     }
 
-    pub(crate) fn open_entry(
-        &self,
-        name: &str,
-        expected_id: Option<PayloadId>,
-    ) -> io::Result<PayloadReader> {
+    pub(crate) fn open_payload_file(&self, name: &str, require_link: bool) -> io::Result<File> {
         let descriptor = openat(
             self,
             name,
@@ -98,11 +94,21 @@ impl StoreDirectory {
             return Err(denied("Payload permissions must be 0600"));
         }
 
-        if stat.st_nlink > 1 || (stat.st_nlink == 0 && expected_id.is_some()) {
+        if stat.st_nlink > 1 || (stat.st_nlink == 0 && require_link) {
             return Err(denied("Payload must have exactly one link"));
         }
 
-        let mut file = File::from(descriptor);
+        let file = File::from(descriptor);
+
+        Ok(file)
+    }
+
+    pub(crate) fn open_entry(
+        &self,
+        name: &str,
+        expected_id: Option<PayloadId>,
+    ) -> io::Result<PayloadReader> {
+        let mut file = self.open_payload_file(name, expected_id.is_some())?;
 
         let (metadata, media_type, prefix_length) = read_header(&mut file)?;
 

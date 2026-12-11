@@ -19,7 +19,7 @@ use std::os::fd::AsRawFd;
 const PREFIX: &str = ".selection-";
 const STAGING: &str = ".selection-staging";
 
-fn selection_entry(name: &str) -> io::Result<String> {
+pub(crate) fn selection_entry(name: &str) -> io::Result<String> {
     if name.is_empty()
         || name.len() > 128
         || !name
@@ -106,6 +106,17 @@ impl StoreDirectory {
 
         let (file, metadata) = self.stage_typed_payload(source, kind, id, None, media_type)?;
 
+        self.replace_selection_entry(&entry, &file)?;
+
+        Ok(metadata)
+    }
+
+    /// Publish a completed anonymous selection inode.
+    pub(crate) fn replace_selection_entry(
+        &self,
+        entry: &str,
+        file: &std::fs::File,
+    ) -> io::Result<()> {
         let _lock = self.selection_lock()?;
 
         // Recover the single bounded namespace entry
@@ -122,13 +133,13 @@ impl StoreDirectory {
             AtFlags::SYMLINK_FOLLOW,
         )?;
 
-        if let Err(error) = renameat(self, STAGING, self, entry.as_str()) {
+        if let Err(error) = renameat(self, STAGING, self, entry) {
             let _ = unlink_optional(self, STAGING);
 
             return Err(error.into());
         }
 
-        Ok(metadata)
+        Ok(())
     }
 
     /// Open the current selection without locking readers.
