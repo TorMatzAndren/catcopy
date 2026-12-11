@@ -115,3 +115,46 @@ without separate synchronization and fault qualification.
 Legacy --path must not expose a mutable internal data
 file containing potentially uncommitted bytes.
 Its compatibility semantics require explicit treatment.
+
+## Initial incremental implementation
+
+The private batch namespace contains a data file and
+a 32-byte commit record per committed batch.
+
+Commit record layout:
+
+- Bytes 0–7: CCBT0001 format signature.
+- Bytes 8–15: filesystem device identity, little endian.
+- Bytes 16–23: data inode identity, little endian.
+- Bytes 24–31: committed byte length, little endian.
+
+Readers acquire a shared namespace lock while opening
+a consistent data descriptor and commit record.
+
+Writers retain an exclusive namespace lock during
+the transaction.
+
+The public BatchReader exposes bounded Read semantics
+without exposing the underlying mutable file descriptor.
+
+Existing data bytes are not recopied during append.
+
+Failed existing-generation appends attempt immediate
+tail truncation. If truncation cannot complete, the
+previous commit still defines the visible byte boundary.
+
+Clearing removes the commit record before unlinking
+the retired data generation.
+
+An unpublished generation is recovered when its name
+is next mutated. No periodic namespace scan is required.
+
+Device and inode matching establishes consistency
+within the cooperative same-user transaction model.
+It is not cryptographic authentication against arbitrary
+same-user filesystem modification.
+
+Actual SIGKILL interruption qualification remains a
+separate acceptance step.
+
+The format is not yet a production storage contract.

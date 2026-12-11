@@ -38,4 +38,4 @@ mod selection_events;
 pub use selection_events::{SelectionEvent, SelectionSubscription};
 
 mod batch;
-pub use batch::BatchStore;
+pub use batch::{BatchReader, BatchStore};

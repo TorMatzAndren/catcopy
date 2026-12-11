@@ -110,7 +110,7 @@ fn failed_append_preserves_previous_snapshot() {
         fs::read_dir(directory.path().join(".batches"))
             .unwrap()
             .count(),
-        1
+        2
     );
 }
 
@@ -287,4 +287,178 @@ fn empty_append_is_supported() {
     assert_eq!(batches.append("report", &b""[..],).unwrap(), 0);
 
     assert!(read_batch(&batches, "report").is_empty());
+}
+
+#[test]
+fn retained_reader_cannot_see_later_appends() {
+    let (_directory, _store, batches) = fixture();
+
+    batches.append("report", &b"first"[..]).unwrap();
+
+    let mut reader = batches.open_batch("report").unwrap();
+
+    assert_eq!(reader.len(), 5);
+    assert_eq!(reader.remaining(), 5);
+
+    batches.append("report", &b"second"[..]).unwrap();
+
+    let mut bytes = Vec::new();
+
+    reader.read_to_end(&mut bytes).unwrap();
+
+    assert_eq!(bytes, b"first");
+    assert_eq!(reader.remaining(), 0);
+
+    assert_eq!(read_batch(&batches, "report"), b"firstsecond");
+}
+
+#[test]
+fn interrupted_tail_remains_invisible() {
+    use std::io::Write;
+
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"committed"[..]).unwrap();
+
+    let path = directory.path().join(".batches").join("batch-report");
+
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+
+    file.write_all(b"uncommitted").unwrap();
+
+    drop(file);
+
+    assert_eq!(read_batch(&batches, "report"), b"committed");
+
+    batches.append("report", &b"-new"[..]).unwrap();
+
+    assert_eq!(read_batch(&batches, "report"), b"committed-new");
+
+    assert_eq!(fs::read(&path).unwrap(), b"committed-new");
+}
+
+#[test]
+fn cleared_generation_remains_independent() {
+    let (_directory, _store, batches) = fixture();
+
+    batches.append("report", &b"original"[..]).unwrap();
+
+    let mut old = batches.open_batch("report").unwrap();
+
+    batches.clear("report").unwrap();
+
+    batches.append("report", &b"replacement"[..]).unwrap();
+
+    let mut output = Vec::new();
+
+    old.read_to_end(&mut output).unwrap();
+
+    assert_eq!(output, b"original");
+
+    assert_eq!(read_batch(&batches, "report"), b"replacement");
+}
+
+#[test]
+fn inconsistent_data_identity_is_rejected() {
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"original"[..]).unwrap();
+
+    let namespace = directory.path().join(".batches");
+
+    let path = namespace.join("batch-report");
+
+    // Retain the original inode to ensure the replacement
+    // receives a distinct identity.
+    fs::rename(&path, namespace.join("original-retained")).unwrap();
+
+    fs::write(&path, b"modified").unwrap();
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert!(batches.open_batch("report").is_err());
+
+    assert!(batches.append("report", &b"new"[..],).is_err());
+
+    assert!(batches.clear("report").is_err());
+
+    assert_eq!(fs::read(&path).unwrap(), b"modified");
+}
+
+#[test]
+fn corrupt_commit_fails_closed() {
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"original"[..]).unwrap();
+
+    let commit = directory.path().join(".batches").join("commit-report");
+
+    fs::write(&commit, b"corrupt").unwrap();
+
+    assert!(batches.open_batch("report").is_err());
+
+    assert!(batches.append("report", &b"new"[..],).is_err());
+
+    assert!(batches.clear("report").is_err());
+
+    assert_eq!(fs::read(commit).unwrap(), b"corrupt");
+}
+
+#[test]
+fn truncated_committed_data_is_rejected() {
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"committed"[..]).unwrap();
+
+    let path = directory.path().join(".batches").join("batch-report");
+
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(3)
+        .unwrap();
+
+    assert!(batches.open_batch("report").is_err());
+
+    assert!(batches.append("report", &b"new"[..],).is_err());
+}
+
+#[test]
+fn unpublished_generation_is_recovered() {
+    let (directory, _store, batches) = fixture();
+
+    let path = directory.path().join(".batches").join("batch-report");
+
+    fs::write(&path, b"uncommitted generation").unwrap();
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert!(batches.open_batch("report").is_err());
+
+    batches.append("report", &b"accepted"[..]).unwrap();
+
+    assert_eq!(read_batch(&batches, "report"), b"accepted");
+}
+
+#[test]
+fn incremental_append_retains_data_inode() {
+    use std::os::unix::fs::MetadataExt;
+
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"first"[..]).unwrap();
+
+    let path = directory.path().join(".batches").join("batch-report");
+
+    let before = fs::metadata(&path).unwrap();
+
+    batches.append("report", &b"second"[..]).unwrap();
+
+    let after = fs::metadata(&path).unwrap();
+
+    assert_eq!(before.ino(), after.ino());
+    assert_eq!(before.dev(), after.dev());
+
+    assert_eq!(fs::read(path).unwrap(), b"firstsecond");
 }
