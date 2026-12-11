@@ -118,7 +118,7 @@ impl FileSources {
     }
 }
 
-fn is_text(input: &mut impl Read) -> io::Result<bool> {
+pub(crate) fn is_text(input: &mut impl Read) -> io::Result<bool> {
     // At most three unfinished UTF-8 bytes survive
     // between reads.
     let mut buffer = [0_u8; 65539];

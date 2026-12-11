@@ -127,3 +127,59 @@ source implementation.
 
 No external classifier, URI generator, graphical
 dependency or resident service is introduced.
+
+## CC1-07B.2B: Compatibility file publication
+
+    c FILE [FILE ...]
+    c --file FILE [FILE ...]
+    c --text FILE [FILE ...]
+    c --stdout FILE [FILE ...]
+
+Compatibility file capture uses the shared native
+regular-file source implementation.
+
+Automatic classification selects framed text when
+all source files satisfy the native text policy.
+Mixed and binary selections use file references.
+
+Explicit --file forces URI references.
+Explicit --text forces legacy byte-preserving framing.
+
+Explicit stdout defaults to framed transport and
+rejects forced file-reference mode.
+
+File references are published with text/uri-list.
+They identify original filesystem paths, not embedded
+artifact contents.
+
+Framed content satisfying the native text policy is
+published with text/plain;charset=utf-8.
+
+Other framed content is published as untyped bytes.
+This preserves forced binary framing and unusual
+filename bytes without a false text declaration.
+
+The actual prepared framed representation is
+classified before publication, including filenames.
+This also accounts for changes to source contents
+between initial classification and preparation.
+
+Payload preparation uses anonymous storage.
+The existing selection publication engine provides
+atomic clipboard replacement.
+
+Failed file preparation preserves the old selection.
+
+Quiet mode suppresses success messages.
+Normal file capture retains familiar status output.
+
+No independent clipboard storage or new external
+runtime dependencies are introduced.
+
+File references require original source paths to
+remain available to consumers. They are not a remote
+artifact transport mechanism.
+
+Ordinary command capture, legacy automatic batch
+destinations, backend diagnostics and remote
+transport remain subsequent compatibility work.

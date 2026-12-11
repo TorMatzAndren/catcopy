@@ -6,6 +6,8 @@
 //! Internal transport remains explicitly addressed and
 //! independent of the user clipboard.
 
+use crate::file_capture::FileMode;
+
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -42,6 +44,11 @@ Usage:
   command | tee >(c)
   command 2>&1 | tee >(c)
 
+  c FILE [FILE ...]
+  c --file FILE [FILE ...]
+  c --text FILE [FILE ...]
+  c --stdout FILE [FILE ...]
+
   c --clipboard
   c --stdout
   c --quiet
@@ -62,8 +69,11 @@ No graphical session or external clipboard utility is required.
 
 Successful stdin capture is silent unless --verbose is selected.
 
-This development interface currently qualifies stdin capture.
-Remaining legacy sources and destinations are not yet enabled.
+Files are classified natively as text or file references.
+Mixed selections use file references.
+Explicit --file and --text override classification.
+
+Remaining legacy command and remote operations are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -91,6 +101,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     let mut destination = None;
     let mut status = StatusMode::Auto;
+    let mut file_mode = FileMode::Auto;
+    let mut files = Vec::new();
 
     for argument in arguments {
         match argument.to_str() {
@@ -118,10 +130,37 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 };
             }
 
-            _ => {
+            Some("--file" | "--text") => {
+                if file_mode != FileMode::Auto {
+                    return Err(invalid("Duplicate file source mode"));
+                }
+
+                file_mode = if argument == "--file" {
+                    FileMode::Reference
+                } else {
+                    FileMode::Text
+                };
+            }
+
+            _ if argument.as_encoded_bytes().starts_with(b"-") => {
                 return Err(invalid("Compatibility operation not yet implemented"));
             }
+
+            _ => files.push(argument.clone()),
         }
+    }
+
+    if !files.is_empty() {
+        return crate::file_capture::run(
+            &files,
+            file_mode,
+            destination == Some(Destination::Stdout),
+            status == StatusMode::Quiet,
+        );
+    }
+
+    if file_mode != FileMode::Auto {
+        return Err(invalid("Missing file operands"));
     }
 
     if io::stdin().is_terminal() {
