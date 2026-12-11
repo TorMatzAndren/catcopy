@@ -287,3 +287,36 @@ Dedicated compatibility command PTY qualification
 remains outstanding.
 
 No additional runtime dependencies are introduced.
+
+## CC1-07B.4B: Compatibility controlling-terminal qualification
+
+The ordinary compatibility command interface is
+qualified against an actual controlling pseudoterminal.
+
+Interactive commands receive terminal input through
+the shared native foreground ownership implementation.
+
+Command stdout is captured independently of inherited
+stderr.
+
+Interactive command failures retain captured output
+according to compatibility publication policy.
+
+Actual keyboard-generated SIGINT terminates the
+foreground command and retains captured diagnostics.
+
+External cancellation of CatCopy during command
+capture preserves the previous clipboard publication.
+
+Original foreground terminal ownership is restored
+in all qualified scenarios.
+
+This qualification changes no runtime implementation.
+
+The existing limitations concerning full shell job
+control, escaped descendants and cancellation outside
+active command capture remain applicable.
+
+Local compatibility capture development is closed.
+Backend diagnostics, remote transport and release
+integration remain outstanding.
