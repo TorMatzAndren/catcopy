@@ -5,6 +5,10 @@
 //! Independent of graphical sessions, networking,
 //! application buses and storage policy.
 
+mod identity;
+
+pub use identity::{InvalidPayloadId, PayloadId, PayloadMetadata};
+
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 

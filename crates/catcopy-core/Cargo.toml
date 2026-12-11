@@ -7,3 +7,4 @@ description = "Native CatCopy payload primitives"
 
 [dependencies]
 sha2 = "=0.11.1"
+getrandom = "=0.4.3"
