@@ -10,3 +10,5 @@ pub mod format;
 mod directory;
 
 pub use directory::StoreDirectory;
+
+mod publication;

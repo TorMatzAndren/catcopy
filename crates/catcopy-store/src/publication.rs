@@ -1,0 +1,149 @@
+//! Native atomic payload publication.
+//!
+//! All filesystem operations are relative to the
+//! qualified store directory descriptor.
+
+use crate::{
+    StoreDirectory,
+    format::{HEADER_SIZE, encode},
+};
+
+use catcopy_core::{PayloadId, PayloadKind, PayloadMetadata, transfer_stream};
+
+use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, fchmod, openat, renameat_with, unlinkat};
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+
+/// Owns an unpublished staging entry.
+///
+/// Ordinary errors and unwinding remove incomplete
+/// staging files without affecting existing publications.
+struct Staging<'a> {
+    directory: &'a StoreDirectory,
+    name: String,
+    published: bool,
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = unlinkat(self.directory, self.name.as_str(), AtFlags::empty());
+        }
+    }
+}
+
+impl StoreDirectory {
+    /// Publish an independent immutable-by-contract payload.
+    ///
+    /// The caller's stream is consumed exactly once.
+    /// Successful publication never replaces an existing entry.
+    ///
+    /// Atomic visibility is guaranteed on a supporting
+    /// filesystem. Directory crash durability is not yet
+    /// part of this interface.
+    pub fn publish(&self, source: impl Read, kind: PayloadKind) -> io::Result<PayloadMetadata> {
+        let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
+
+        self.publish_with_id(source, kind, id)
+    }
+
+    fn publish_with_id(
+        &self,
+        source: impl Read,
+        kind: PayloadKind,
+        id: PayloadId,
+    ) -> io::Result<PayloadMetadata> {
+        let name = id.to_string();
+
+        let staging_id =
+            PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
+
+        let staging_name = format!(".stage-{staging_id}");
+
+        let descriptor = openat(
+            self,
+            staging_name.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::from_bits_truncate(0o600),
+        )?;
+
+        let mut staging = Staging {
+            directory: self,
+            name: staging_name,
+            published: false,
+        };
+
+        // Establish exact permissions regardless of umask.
+        fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
+
+        let mut file = File::from(descriptor);
+
+        file.write_all(&[0_u8; HEADER_SIZE])?;
+
+        let integrity = transfer_stream(source, &mut file)?;
+
+        let metadata = PayloadMetadata {
+            id,
+            kind,
+            integrity,
+        };
+
+        file.seek(SeekFrom::Start(0))?;
+
+        file.write_all(&encode(&metadata))?;
+
+        file.sync_all()?;
+
+        // Never fall back to an overwriting rename.
+        renameat_with(
+            self,
+            staging.name.as_str(),
+            self,
+            name.as_str(),
+            RenameFlags::NOREPLACE,
+        )?;
+
+        staging.published = true;
+
+        Ok(metadata)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn collision_cannot_replace_existing_payload() {
+        let fixture = tempfile::tempdir().unwrap();
+
+        std::fs::set_permissions(
+            fixture.path(),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
+        let store = StoreDirectory::open(fixture.path()).unwrap();
+
+        let id = PayloadId::from_bytes([0xA5; 16]);
+
+        store
+            .publish_with_id(&b"original"[..], PayloadKind::Bytes, id)
+            .unwrap();
+
+        let path = fixture.path().join(id.to_string());
+
+        let original = fs::read(&path).unwrap();
+
+        let error = store
+            .publish_with_id(&b"replacement"[..], PayloadKind::Bytes, id)
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+
+        assert_eq!(fs::read(path).unwrap(), original);
+
+        assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 1);
+    }
+}
