@@ -164,6 +164,60 @@ impl SelectionSubscription {
     }
 }
 
+impl SelectionSubscription {
+    /// Wait for selection notifications using kernel
+    /// descriptor readiness, without periodic polling.
+    ///
+    /// The caller owns the subscription and determines
+    /// its lifetime. No worker thread is created.
+    pub fn wait(&mut self) -> io::Result<Vec<SelectionEvent>> {
+        use rustix::event::{PollFd, PollFlags, poll};
+
+        if self.invalidated {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Selection subscription invalidated",
+            ));
+        }
+
+        loop {
+            let readiness = {
+                let mut descriptors = [PollFd::new(&self.descriptor, PollFlags::IN)];
+
+                match poll(&mut descriptors, None) {
+                    Ok(_) => {}
+
+                    Err(rustix::io::Errno::INTR) => {
+                        continue;
+                    }
+
+                    Err(error) => {
+                        return Err(error.into());
+                    }
+                }
+
+                descriptors[0].revents()
+            };
+
+            if readiness.intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "Selection event descriptor unavailable",
+                ));
+            }
+
+            let events = self.drain()?;
+
+            if !events.is_empty() {
+                return Ok(events);
+            }
+
+            // Only unrelated filesystem operations
+            // were observed. Sleep in the kernel again.
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

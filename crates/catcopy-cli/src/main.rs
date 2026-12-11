@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod terminal;
+mod watch;
 
 use catcopy_core::{ContentDigest, ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata};
 
@@ -22,6 +23,11 @@ Usage:
   catcopy-native --paste [--mime TYPE] [--selection NAME] [--store DIRECTORY]
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
   catcopy-native --types [--selection NAME] [--store DIRECTORY]
+  catcopy-native --watch [--selection NAME] [--store DIRECTORY]
+
+Watch emits ready, changed, cleared, resync or invalidated.
+Notifications describe state changes, not payload contents.
+Watch runs until terminated or its directory is invalidated.
   catcopy-native --copy --representation TYPE FILE [--representation TYPE FILE ...]
 
 Multiple representations are published atomically.
