@@ -38,6 +38,7 @@ pub fn run(
     batches: &BatchStore,
     name: &str,
     arguments: &[OsString],
+    raw: bool,
 ) -> io::Result<()> {
     let (program, command_arguments) = arguments
         .split_first()
@@ -96,6 +97,14 @@ pub fn run(
             code
         }
     };
+
+    if !raw {
+        let mut normalized = prepare_report(store)?;
+
+        crate::terminal_normalize::normalize(&mut output, &mut normalized)?;
+
+        output = normalized;
+    }
 
     // No batch lock was acquired during execution.
     // Failed commands also produce complete records.

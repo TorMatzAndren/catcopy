@@ -6,6 +6,7 @@ mod clipboard;
 mod command_capture;
 mod inspect_selection;
 mod process_lifecycle;
+mod terminal_normalize;
 mod terminal_ownership;
 // The only low-level signal syscall boundary.
 #[allow(unsafe_code)]

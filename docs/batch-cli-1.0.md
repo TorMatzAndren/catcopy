@@ -159,3 +159,48 @@ legacy Python exception presentation byte-for-byte.
 Exact argument presentation, terminal normalization
 and dedicated interactive batch PTY qualification
 remain outstanding.
+
+## Native terminal normalization
+
+    catcopy-native --batch NAME -- COMMAND [ARG ...]
+    catcopy-native --batch NAME --raw -- COMMAND [ARG ...]
+
+Normal batch capture applies native streaming terminal
+normalization before report publication.
+
+Raw batch capture preserves exact combined output bytes.
+
+The normalizer removes ANSI control sequences and
+control strings, handles carriage-return progress
+updates, removes supported leading Braille spinner
+characters and removes selected legacy control bytes.
+
+Working memory remains bounded independently of
+report size or line length.
+
+Long progress lines are handled through seek and
+truncation of private anonymous output storage.
+
+Normalization does not hold a batch mutation lock.
+
+Normal capture temporarily uses both original and
+normalized anonymous output files. Raw capture retains
+its single preparation file.
+
+No previously committed report bytes are recopied.
+
+This is a report normalizer, not a terminal emulator
+or exhaustive reproduction of legacy regex behavior.
+
+Deliberate differences include keeping the latest
+carriage-return progress update before CRLF and
+discarding unterminated terminal control strings.
+
+Malformed terminal sequences, uncommon escape forms
+and unusual combinations of control bytes are not
+claimed to have exhaustive legacy equivalence.
+
+Raw mode remains available for exact byte preservation.
+
+Dedicated interactive batch PTY qualification and
+exact legacy argument framing remain outstanding.

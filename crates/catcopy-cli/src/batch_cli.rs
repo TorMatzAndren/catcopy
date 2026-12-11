@@ -20,7 +20,7 @@ enum Operation {
     Append,
     Show,
     Clear,
-    RawCommand(Vec<OsString>),
+    Command(Vec<OsString>, bool),
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -45,10 +45,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
         [operation] if operation == "--clear" => Operation::Clear,
 
+        [separator, command @ ..] if separator == "--" && !command.is_empty() => {
+            Operation::Command(command.to_vec(), false)
+        }
+
         [raw, separator, command @ ..]
             if raw == "--raw" && separator == "--" && !command.is_empty() =>
         {
-            Operation::RawCommand(command.to_vec())
+            Operation::Command(command.to_vec(), true)
         }
 
         _ => return Err(invalid("Invalid batch operation")),
@@ -63,8 +67,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let batches = BatchStore::open(&store)?;
 
     match operation {
-        Operation::RawCommand(arguments) => {
-            crate::batch_command::run(&store, &batches, name, &arguments)
+        Operation::Command(arguments, raw) => {
+            crate::batch_command::run(&store, &batches, name, &arguments, raw)
         }
 
         Operation::Append => {
