@@ -1,6 +1,6 @@
 //! Graphical-session-independent clipboard interface.
 
-use catcopy_core::PayloadKind;
+use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
 use std::ffi::OsString;
@@ -12,6 +12,7 @@ enum Operation {
     Copy,
     Paste,
     Clear,
+    Types,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -21,7 +22,7 @@ fn invalid(message: &'static str) -> io::Error {
 pub fn recognizes(argument: &OsString) -> bool {
     matches!(
         argument.to_str(),
-        Some("--copy" | "--paste" | "--clear" | "--selection" | "--store")
+        Some("--copy" | "--paste" | "--clear" | "--types" | "--mime" | "--selection" | "--store")
     )
 }
 
@@ -29,12 +30,13 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut operation = None;
     let mut selection = None;
     let mut directory = None;
+    let mut media_type: Option<MediaType> = None;
 
     let mut arguments = arguments.iter();
 
     while let Some(argument) = arguments.next() {
         match argument.to_str() {
-            Some("--copy" | "--paste" | "--clear") => {
+            Some("--copy" | "--paste" | "--clear" | "--types") => {
                 if operation.is_some() {
                     return Err(invalid("Specify exactly one clipboard operation"));
                 }
@@ -42,6 +44,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 operation = Some(match argument.to_str() {
                     Some("--copy") => Operation::Copy,
                     Some("--paste") => Operation::Paste,
+                    Some("--types") => Operation::Types,
                     _ => Operation::Clear,
                 });
             }
@@ -71,6 +74,19 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 ));
             }
 
+            Some("--mime") => {
+                if media_type.is_some() {
+                    return Err(invalid("Duplicate MIME option"));
+                }
+
+                let declaration = arguments
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| invalid("Missing MIME declaration"))?;
+
+                media_type = Some(declaration.parse::<MediaType>()?);
+            }
+
             _ => {
                 return Err(invalid("Unknown native clipboard argument"));
             }
@@ -78,6 +94,10 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     }
 
     let operation = operation.ok_or_else(|| invalid("No clipboard operation specified"))?;
+
+    if media_type.is_some() && matches!(operation, Operation::Clear | Operation::Types) {
+        return Err(invalid("MIME selection requires copy or paste"));
+    }
 
     let selection = selection.unwrap_or("clipboard");
 
@@ -90,13 +110,34 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     match operation {
         Operation::Copy => {
-            store.copy_selection(selection, io::stdin().lock(), PayloadKind::Bytes)?;
+            if let Some(media_type) = media_type.as_ref() {
+                let kind = if media_type.essence() == "text/uri-list" {
+                    PayloadKind::FileReference
+                } else if media_type.essence().starts_with("text/") {
+                    PayloadKind::Text
+                } else {
+                    PayloadKind::Bytes
+                };
+
+                store.copy_typed_selection(selection, io::stdin().lock(), kind, media_type)?;
+            } else {
+                store.copy_selection(selection, io::stdin().lock(), PayloadKind::Bytes)?;
+            }
 
             Ok(())
         }
 
         Operation::Paste => {
             let mut reader = store.open_selection(selection)?;
+
+            if let Some(requested) = media_type.as_ref()
+                && reader.effective_media_type() != requested.as_str()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Requested MIME representation is unavailable",
+                ));
+            }
 
             let mut output = io::stdout().lock();
 
@@ -108,6 +149,16 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     "Incomplete clipboard payload",
                 ));
             }
+
+            output.flush()
+        }
+
+        Operation::Types => {
+            let reader = store.open_selection(selection)?;
+
+            let mut output = io::stdout().lock();
+
+            writeln!(output, "{}", reader.effective_media_type(),)?;
 
             output.flush()
         }

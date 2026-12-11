@@ -3,10 +3,10 @@
 //! All filesystem operations are relative to the
 //! qualified store directory descriptor.
 
-use crate::{
-    StoreDirectory,
-    format::{HEADER_SIZE, encode},
-};
+use crate::media_format::{encode_header, write_extension};
+use catcopy_core::MediaType;
+
+use crate::{StoreDirectory, format::HEADER_SIZE};
 
 use catcopy_core::{ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata, transfer_stream};
 
@@ -91,6 +91,17 @@ impl StoreDirectory {
         id: PayloadId,
         expected: Option<ContentIntegrity>,
     ) -> io::Result<(File, PayloadMetadata)> {
+        self.stage_typed_payload(source, kind, id, expected, None)
+    }
+
+    pub(crate) fn stage_typed_payload(
+        &self,
+        source: impl Read,
+        kind: PayloadKind,
+        id: PayloadId,
+        expected: Option<ContentIntegrity>,
+        media_type: Option<&MediaType>,
+    ) -> io::Result<(File, PayloadMetadata)> {
         // Anonymous staging has no directory entry.
         // The kernel releases unpublished storage when
         // its final descriptor closes.
@@ -107,6 +118,10 @@ impl StoreDirectory {
         let mut file = File::from(descriptor);
 
         file.write_all(&[0_u8; HEADER_SIZE])?;
+
+        if let Some(media_type) = media_type {
+            write_extension(&mut file, media_type)?;
+        }
 
         let integrity = match expected {
             Some(expected) => {
@@ -136,7 +151,7 @@ impl StoreDirectory {
 
         file.seek(SeekFrom::Start(0))?;
 
-        file.write_all(&encode(&metadata))?;
+        file.write_all(&encode_header(&metadata, media_type))?;
 
         file.sync_all()?;
 

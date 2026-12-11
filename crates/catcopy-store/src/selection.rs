@@ -5,6 +5,7 @@
 
 use crate::{PayloadReader, StoreDirectory};
 
+use catcopy_core::MediaType;
 use catcopy_core::{PayloadId, PayloadKind, PayloadMetadata};
 
 use rustix::fd::OwnedFd;
@@ -75,11 +76,35 @@ impl StoreDirectory {
         source: impl Read,
         kind: PayloadKind,
     ) -> io::Result<PayloadMetadata> {
+        self.copy_selection_inner(name, source, kind, None)
+    }
+
+    /// Replace a selection with explicitly typed content.
+    ///
+    /// The media declaration and payload become visible
+    /// together through the same atomic replacement.
+    pub fn copy_typed_selection(
+        &self,
+        name: &str,
+        source: impl Read,
+        kind: PayloadKind,
+        media_type: &MediaType,
+    ) -> io::Result<PayloadMetadata> {
+        self.copy_selection_inner(name, source, kind, Some(media_type))
+    }
+
+    fn copy_selection_inner(
+        &self,
+        name: &str,
+        source: impl Read,
+        kind: PayloadKind,
+        media_type: Option<&MediaType>,
+    ) -> io::Result<PayloadMetadata> {
         let entry = selection_entry(name)?;
 
         let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
 
-        let (file, metadata) = self.stage_payload(source, kind, id, None)?;
+        let (file, metadata) = self.stage_typed_payload(source, kind, id, None, media_type)?;
 
         let _lock = self.selection_lock()?;
 

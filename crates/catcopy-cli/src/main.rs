@@ -18,9 +18,14 @@ Usage:
   catcopy-native --version
   catcopy-native --help
 
-  catcopy-native --copy [--selection NAME] [--store DIRECTORY]
-  catcopy-native --paste [--selection NAME] [--store DIRECTORY]
+  catcopy-native --copy [--mime TYPE] [--selection NAME] [--store DIRECTORY]
+  catcopy-native --paste [--mime TYPE] [--selection NAME] [--store DIRECTORY]
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
+  catcopy-native --types [--selection NAME] [--store DIRECTORY]
+
+MIME declarations identify payload representations.
+Untyped data is application/octet-stream.
+Typed paste requires a matching stored declaration.
 
 Native clipboard options may appear in any order.
 Storage priority: --store, CATCOPY_STORE, native default.

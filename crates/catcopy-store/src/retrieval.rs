@@ -3,11 +3,9 @@
 //! Metadata inspection is distinct from content verification.
 //! Published entries are immutable by API contract.
 
-use crate::{
-    StoreDirectory,
-    format::{HEADER_SIZE, decode},
-};
+use crate::{StoreDirectory, media_format::read_header};
 
+use catcopy_core::MediaType;
 use catcopy_core::{PayloadId, PayloadMetadata, inspect_stream};
 
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, unlinkat};
@@ -24,10 +22,22 @@ use std::io::{self, Read, Take};
 #[derive(Debug)]
 pub struct PayloadReader {
     metadata: PayloadMetadata,
+    media_type: Option<MediaType>,
     reader: Take<File>,
 }
 
 impl PayloadReader {
+    /// Explicit stored declaration, if present.
+    pub fn media_type(&self) -> Option<&MediaType> {
+        self.media_type.as_ref()
+    }
+
+    /// Untyped payloads are exposed as opaque bytes.
+    pub fn effective_media_type(&self) -> &str {
+        self.media_type()
+            .map_or("application/octet-stream", MediaType::as_str)
+    }
+
     pub fn metadata(&self) -> &PayloadMetadata {
         &self.metadata
     }
@@ -94,11 +104,7 @@ impl StoreDirectory {
 
         let mut file = File::from(descriptor);
 
-        let mut header = [0_u8; HEADER_SIZE];
-
-        file.read_exact(&mut header)?;
-
-        let metadata = decode(&header)?;
+        let (metadata, media_type, prefix_length) = read_header(&mut file)?;
 
         if expected_id.is_some_and(|id| metadata.id != id) {
             return Err(invalid("Payload identity mismatch"));
@@ -107,7 +113,7 @@ impl StoreDirectory {
         let expected_length = metadata
             .integrity
             .size
-            .checked_add(HEADER_SIZE as u64)
+            .checked_add(prefix_length)
             .ok_or_else(|| invalid("Payload length overflow"))?;
 
         let actual_length = file.metadata()?.len();
@@ -118,7 +124,11 @@ impl StoreDirectory {
 
         let reader = file.take(metadata.integrity.size);
 
-        Ok(PayloadReader { metadata, reader })
+        Ok(PayloadReader {
+            metadata,
+            media_type,
+            reader,
+        })
     }
 
     /// Inspect structurally validated metadata.
