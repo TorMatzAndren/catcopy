@@ -1,0 +1,215 @@
+#![forbid(unsafe_code)]
+
+use catcopy_core::{ContentDigest, ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata};
+
+use catcopy_store::StoreDirectory;
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+const HELP: &str = "\
+CatCopy native data exchange
+
+Usage:
+  catcopy-native --version
+  catcopy-native --help
+
+  catcopy-native store DIRECTORY publish KIND
+  catcopy-native store DIRECTORY import KIND SIZE SHA256
+  catcopy-native store DIRECTORY inspect ID
+  catcopy-native store DIRECTORY read ID
+  catcopy-native store DIRECTORY verify ID
+  catcopy-native store DIRECTORY remove ID
+
+Kinds:
+  bytes
+  text
+  file-reference
+  artifact
+
+Publish and import consume standard input.
+Read emits original payload bytes without framing.
+Inspect validates metadata, not content integrity.
+Verify independently checks content integrity.
+Remove releases a publication.
+
+DIRECTORY must be an existing absolute private directory.
+Native storage commands require no graphical session.
+";
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+fn argument(value: &OsString) -> io::Result<&str> {
+    value
+        .to_str()
+        .ok_or_else(|| invalid("Expected a UTF-8 argument"))
+}
+
+fn parse_kind(value: &OsString) -> io::Result<PayloadKind> {
+    match argument(value)? {
+        "bytes" => Ok(PayloadKind::Bytes),
+        "text" => Ok(PayloadKind::Text),
+        "file-reference" => Ok(PayloadKind::FileReference),
+        "artifact" => Ok(PayloadKind::Artifact),
+        _ => Err(invalid("Unknown payload kind")),
+    }
+}
+
+fn kind_name(kind: PayloadKind) -> &'static str {
+    match kind {
+        PayloadKind::Bytes => "bytes",
+        PayloadKind::Text => "text",
+        PayloadKind::FileReference => "file-reference",
+        PayloadKind::Artifact => "artifact",
+    }
+}
+
+fn parse_id(value: &OsString) -> io::Result<PayloadId> {
+    argument(value)?
+        .parse()
+        .map_err(|_| invalid("Invalid publication identity"))
+}
+
+fn parse_digest(value: &OsString) -> io::Result<ContentDigest> {
+    let input = argument(value)?.as_bytes();
+
+    if input.len() != 64 {
+        return Err(invalid(
+            "SHA-256 must contain 64 lowercase hexadecimal characters",
+        ));
+    }
+
+    fn nibble(value: u8) -> io::Result<u8> {
+        match value {
+            b'0'..=b'9' => Ok(value - b'0'),
+            b'a'..=b'f' => Ok(value - b'a' + 10),
+            _ => Err(invalid("Invalid SHA-256 hexadecimal character")),
+        }
+    }
+
+    let mut bytes = [0_u8; 32];
+
+    for (index, pair) in input.as_chunks::<2>().0.iter().enumerate() {
+        bytes[index] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+    }
+
+    Ok(ContentDigest::from_bytes(bytes))
+}
+
+fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> {
+    let mut output = io::stdout().lock();
+
+    writeln!(output, "id={}", metadata.id)?;
+    writeln!(output, "kind={}", kind_name(metadata.kind))?;
+    writeln!(output, "size={}", metadata.integrity.size)?;
+    writeln!(output, "sha256={}", metadata.integrity.sha256)?;
+    writeln!(output, "verified={verified}")?;
+
+    output.flush()
+}
+
+fn run() -> io::Result<()> {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+
+    match arguments.as_slice() {
+        [] => {
+            io::stdout().lock().write_all(HELP.as_bytes())?;
+            return Ok(());
+        }
+        [option] if option == "--help" || option == "-h" => {
+            io::stdout().lock().write_all(HELP.as_bytes())?;
+            return Ok(());
+        }
+        [option] if option == "--version" => {
+            writeln!(
+                io::stdout().lock(),
+                "catcopy-native {}",
+                env!("CARGO_PKG_VERSION")
+            )?;
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    let [namespace, directory, command, operands @ ..] = arguments.as_slice() else {
+        return Err(invalid("Invalid command; see --help"));
+    };
+
+    if namespace != "store" {
+        return Err(invalid("Unknown command namespace"));
+    }
+
+    let store = StoreDirectory::open(std::path::Path::new(directory))?;
+
+    match (argument(command)?, operands) {
+        ("publish", [kind]) => {
+            let metadata = store.publish(io::stdin().lock(), parse_kind(kind)?)?;
+
+            print_metadata(&metadata, false)
+        }
+
+        ("import", [kind, size, digest]) => {
+            let size = argument(size)?
+                .parse::<u64>()
+                .map_err(|_| invalid("Invalid payload size"))?;
+
+            let expected = ContentIntegrity {
+                size,
+                sha256: parse_digest(digest)?,
+            };
+
+            let metadata =
+                store.publish_verified(io::stdin().lock(), parse_kind(kind)?, expected)?;
+
+            print_metadata(&metadata, true)
+        }
+
+        ("inspect", [id]) => {
+            let metadata = store.inspect(parse_id(id)?)?;
+
+            print_metadata(&metadata, false)
+        }
+
+        ("read", [id]) => {
+            let mut reader = store.open_payload(parse_id(id)?)?;
+
+            let mut output = io::stdout().lock();
+
+            io::copy(&mut reader, &mut output)?;
+
+            if reader.remaining() != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Incomplete stored payload",
+                ));
+            }
+
+            output.flush()
+        }
+
+        ("verify", [id]) => {
+            let metadata = store.verify(parse_id(id)?)?;
+
+            print_metadata(&metadata, true)
+        }
+
+        ("remove", [id]) => store.remove(parse_id(id)?),
+
+        _ => Err(invalid("Invalid storage operation; see --help")),
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+
+        Err(error) => {
+            let _ = writeln!(io::stderr().lock(), "catcopy-native: {error}",);
+
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "catcopy-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Native CatCopy command-line interface"
+
+[[bin]]
+name = "catcopy-native"
+path = "src/main.rs"
+
+[dependencies]
+catcopy-core = { path = "../catcopy-core" }
+catcopy-store = { path = "../catcopy-store" }

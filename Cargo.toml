@@ -2,6 +2,7 @@
 members = [
     "crates/catcopy-core",
     "crates/catcopy-store",
+    "crates/catcopy-cli",
 ]
 resolver = "3"
 

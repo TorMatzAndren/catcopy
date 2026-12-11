@@ -18,6 +18,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "catcopy-cli"
+version = "1.0.0-alpha.1"
+dependencies = [
+ "catcopy-core",
+ "catcopy-store",
+]
+
+[[package]]
 name = "catcopy-core"
 version = "1.0.0-alpha.1"
 dependencies = [
