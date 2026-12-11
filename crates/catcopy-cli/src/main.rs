@@ -5,6 +5,7 @@ mod batch_cli;
 mod batch_command;
 mod clipboard;
 mod command_capture;
+mod compatibility;
 mod inspect_selection;
 mod process_lifecycle;
 mod terminal_normalize;
@@ -180,7 +181,15 @@ fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> 
 }
 
 fn run() -> io::Result<()> {
-    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let mut invocation = std::env::args_os();
+
+    let executable = invocation.next().unwrap_or_default();
+
+    let arguments: Vec<OsString> = invocation.collect();
+
+    if compatibility::recognizes(&executable) {
+        return compatibility::run(&arguments);
+    }
 
     if batch_cli::recognizes(&arguments) {
         return batch_cli::run(&arguments);
