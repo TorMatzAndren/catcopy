@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod terminal;
+
 use catcopy_core::{ContentDigest, ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata};
 
 use catcopy_store::StoreDirectory;
@@ -14,6 +16,10 @@ CatCopy native data exchange
 Usage:
   catcopy-native --version
   catcopy-native --help
+  catcopy-native --stdout [FILE ...]
+  catcopy-native --stdout --text [FILE ...]
+  catcopy-native --text --stdout [FILE ...]
+
 
   catcopy-native store DIRECTORY publish KIND
   catcopy-native store DIRECTORY import KIND SIZE SHA256
@@ -113,6 +119,21 @@ fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> 
 
 fn run() -> io::Result<()> {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+
+    match arguments.as_slice() {
+        [first, second, files @ ..]
+            if (first == "--stdout" && second == "--text")
+                || (first == "--text" && second == "--stdout") =>
+        {
+            return terminal::run_stdout(files);
+        }
+
+        [first, files @ ..] if first == "--stdout" => {
+            return terminal::run_stdout(files);
+        }
+
+        _ => {}
+    }
 
     match arguments.as_slice() {
         [] => {
