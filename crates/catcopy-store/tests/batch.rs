@@ -462,3 +462,129 @@ fn incremental_append_retains_data_inode() {
 
     assert_eq!(fs::read(path).unwrap(), b"firstsecond");
 }
+
+#[test]
+fn export_excludes_uncommitted_tail() {
+    use std::io::Write;
+
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"committed"[..]).unwrap();
+
+    let data = directory.path().join(".batches").join("batch-report");
+
+    let mut raw = fs::OpenOptions::new().append(true).open(&data).unwrap();
+
+    raw.write_all(b"pending").unwrap();
+
+    let path = batches.export_snapshot("report").unwrap();
+
+    assert_eq!(fs::read(path).unwrap(), b"committed");
+    assert_eq!(fs::read(data).unwrap(), b"committedpending");
+}
+
+#[test]
+fn exported_snapshot_is_independent() {
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"original"[..]).unwrap();
+
+    let namespace = directory.path().join(".batches");
+
+    let path = batches.export_snapshot("report").unwrap();
+
+    let mut retained = fs::File::open(&path).unwrap();
+
+    batches.append("report", &b"-new"[..]).unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+
+    assert_eq!(batches.export_snapshot("report").unwrap(), path);
+
+    assert_eq!(fs::read(&path).unwrap(), b"original-new");
+
+    let mut old = Vec::new();
+
+    retained.read_to_end(&mut old).unwrap();
+
+    assert_eq!(old, b"original");
+
+    assert_eq!(fs::read_dir(&namespace).unwrap().count(), 3);
+
+    batches.clear("report").unwrap();
+
+    assert!(!path.exists());
+
+    assert_eq!(fs::read_dir(namespace).unwrap().count(), 0);
+}
+
+#[test]
+fn unsafe_export_is_refused_and_preserved() {
+    let (directory, _store, batches) = fixture();
+
+    batches.append("report", &b"report data"[..]).unwrap();
+
+    let unrelated = directory.path().join("unrelated");
+
+    fs::write(&unrelated, b"protected").unwrap();
+
+    let export = directory.path().join(".batches").join("export-report.txt");
+
+    symlink(&unrelated, &export).unwrap();
+
+    assert!(batches.export_snapshot("report").is_err());
+    assert!(batches.clear("report").is_err());
+
+    assert_eq!(fs::read(&unrelated).unwrap(), b"protected");
+    assert_eq!(read_batch(&batches, "report"), b"report data");
+
+    assert!(
+        fs::symlink_metadata(&export)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn missing_batch_cannot_export_snapshot() {
+    let (directory, _store, batches) = fixture();
+
+    assert!(batches.export_snapshot("missing").is_err());
+
+    assert_eq!(
+        fs::read_dir(directory.path().join(".batches"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn abandoned_export_staging_is_recovered() {
+    let (directory, _store, batches) = fixture();
+
+    let staging = directory.path().join(".batches").join(".export-staging");
+
+    fs::write(&staging, b"abandoned").unwrap();
+
+    batches.append("report", &b"accepted"[..]).unwrap();
+
+    let path = batches.export_snapshot("report").unwrap();
+
+    assert!(!staging.exists());
+    assert_eq!(fs::read(path).unwrap(), b"accepted");
+
+    fs::write(&staging, b"abandoned again").unwrap();
+
+    batches.clear("report").unwrap();
+
+    assert!(!staging.exists());
+
+    assert_eq!(
+        fs::read_dir(directory.path().join(".batches"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

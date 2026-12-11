@@ -20,6 +20,7 @@ use std::os::fd::AsRawFd;
 
 const DIRECTORY: &str = ".batches";
 const STAGING: &str = ".staging";
+const EXPORT_STAGING: &str = ".export-staging";
 const MAGIC: &[u8; 8] = b"CCBT0001";
 const COMMIT_SIZE: usize = 32;
 
@@ -393,15 +394,113 @@ impl BatchStore {
         Ok(appended)
     }
 
+    /// Resolve the retained private directory to its
+    /// filesystem path and verify its current identity.
+    fn directory_path(&self) -> io::Result<std::path::PathBuf> {
+        use std::os::unix::fs::MetadataExt;
+
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", self.directory.as_raw_fd()))?;
+
+        let metadata = std::fs::symlink_metadata(&path)?;
+        let retained = fstat(&self.directory)?;
+
+        if !path.is_absolute()
+            || !metadata.is_dir()
+            || metadata.dev() != retained.st_dev
+            || metadata.ino() != retained.st_ino
+        {
+            return Err(invalid("Batch directory identity changed"));
+        }
+
+        Ok(path)
+    }
+
+    /// Materialize a private, independently published
+    /// snapshot containing only committed report bytes.
+    ///
+    /// The returned path is refreshed by subsequent
+    /// exports and retired by explicit batch clearing.
+    pub fn export_snapshot(&self, name: &str) -> io::Result<std::path::PathBuf> {
+        let entry = entry_name(name)?;
+        let commit_name = format!("commit-{name}");
+        let export_name = format!("export-{name}.txt");
+
+        let _lock = self.lock(FlockOperation::LockExclusive)?;
+
+        self.remove_optional(EXPORT_STAGING)?;
+
+        let commit = self
+            .read_commit(&commit_name)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No committed batch"))?;
+
+        let file = self.open_entry(&entry, false)?;
+
+        commit.validate(&file)?;
+
+        let path = self.directory_path()?.join(&export_name);
+
+        // A pre-existing export must meet the same
+        // private regular-file contract as other entries.
+        match self.open_entry(&export_name, false) {
+            Ok(_previous) => {}
+
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+
+            Err(error) => return Err(error),
+        }
+
+        let mut reader = BatchReader {
+            reader: file.take(commit.length),
+            length: commit.length,
+        };
+
+        let mut staged = self.anonymous_file()?;
+
+        let copied = io::copy(&mut reader, &mut staged)?;
+
+        if copied != commit.length {
+            return Err(invalid("Incomplete batch snapshot export"));
+        }
+
+        staged.sync_all()?;
+
+        self.link_file(&staged, EXPORT_STAGING)?;
+
+        if let Err(error) = renameat(
+            &self.directory,
+            EXPORT_STAGING,
+            &self.directory,
+            export_name.as_str(),
+        ) {
+            let _ = self.remove_optional(EXPORT_STAGING);
+
+            return Err(error.into());
+        }
+
+        Ok(path)
+    }
+
     pub fn clear(&self, name: &str) -> io::Result<()> {
         let entry = entry_name(name)?;
         let commit_name = format!("commit-{name}");
+        let export_name = format!("export-{name}.txt");
 
         let _lock = self.lock(FlockOperation::LockExclusive)?;
 
         self.remove_optional(STAGING)?;
+        self.remove_optional(EXPORT_STAGING)?;
 
         let commit = self.read_commit(&commit_name)?;
+
+        // Reject unsafe export entries before retiring
+        // any existing committed report.
+        match self.open_entry(&export_name, false) {
+            Ok(_export) => {}
+
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+
+            Err(error) => return Err(error),
+        }
 
         match self.open_entry(&entry, false) {
             Ok(file) => {
@@ -412,11 +511,13 @@ impl BatchStore {
                 // Retire visibility before unlinking
                 // the data generation.
                 self.remove_optional(&commit_name)?;
-
-                self.remove_optional(&entry)
+                self.remove_optional(&entry)?;
+                self.remove_optional(&export_name)
             }
 
-            Err(error) if error.kind() == io::ErrorKind::NotFound && commit.is_none() => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound && commit.is_none() => {
+                self.remove_optional(&export_name)
+            }
 
             Err(error) => Err(error),
         }

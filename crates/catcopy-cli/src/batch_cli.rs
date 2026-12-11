@@ -25,6 +25,7 @@ enum Destination {
 enum Operation {
     Append,
     Show,
+    Path,
     Clear,
     Command(Vec<OsString>, bool),
 }
@@ -106,7 +107,7 @@ fn parse(arguments: &[OsString]) -> io::Result<Options> {
                 });
             }
 
-            Some("--append" | "--show" | "--clear") => {
+            Some("--append" | "--show" | "--clear" | "--path") => {
                 if operation.is_some() {
                     return Err(invalid("Multiple batch operations"));
                 }
@@ -114,6 +115,7 @@ fn parse(arguments: &[OsString]) -> io::Result<Options> {
                 operation = Some(match arguments[index].to_str() {
                     Some("--append") => Operation::Append,
                     Some("--show") => Operation::Show,
+                    Some("--path") => Operation::Path,
                     Some("--clear") => Operation::Clear,
                     _ => unreachable!(),
                 });
@@ -223,6 +225,19 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             name,
             options.destination.unwrap_or(Destination::Stdout),
         ),
+
+        Operation::Path => {
+            use std::os::unix::ffi::OsStrExt;
+
+            let path = batches.export_snapshot(name)?;
+
+            let mut stdout = io::stdout().lock();
+
+            stdout.write_all(path.as_os_str().as_bytes())?;
+            stdout.write_all(b"\n")?;
+
+            stdout.flush()
+        }
 
         Operation::Clear => batches.clear(name),
     }

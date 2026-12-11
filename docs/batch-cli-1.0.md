@@ -371,3 +371,67 @@ compatibility-interface concern.
 No changes to native storage transactions, shared
 process supervision, terminal normalization or
 argument presentation are required.
+
+## Committed snapshot path export
+
+    catcopy-native --batch NAME --path
+
+The native path operation materializes an independent
+snapshot containing only committed report bytes.
+
+It never exposes the mutable transaction data file
+or uncommitted trailing bytes.
+
+The snapshot is privately owned, mode 0600,
+and atomically published.
+
+One named export is retained per batch. Repeated path
+requests atomically refresh that export.
+
+Previously opened descriptors retain their original
+contents after replacement.
+
+Subsequent appends do not implicitly refresh exports.
+
+Modifying exported bytes cannot change committed
+report data.
+
+Explicit batch clearing also removes the associated
+export.
+
+Missing reports fail without emitting a path.
+
+Path export does not modify user clipboard state.
+
+Materialization holds the batch mutation lock while
+copying committed report bytes. This serializes export
+publication against append and clear.
+
+The copying cost is proportional to report size,
+but occurs only on explicit export.
+
+The existing incremental append transaction and
+commit metadata format are unchanged.
+
+Unsafe existing export entries are refused rather
+than silently repaired or followed.
+
+A bounded staging entry may survive interruption
+during publication. Subsequent export or clear
+reclaims that entry.
+
+The returned pathname identifies a snapshot, not
+a permanently immutable file or a live report.
+
+Subsequent export, directory movement or clearing
+can invalidate or update the returned pathname.
+
+Callers requiring stable content should retain an
+opened snapshot descriptor.
+
+The private same-user cooperative trust model
+remains unchanged.
+
+Legacy callers expecting a live mutable batch path
+require adaptation. Snapshot export deliberately
+preserves the stronger transaction boundary.
