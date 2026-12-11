@@ -3,6 +3,7 @@
 //! Process ownership, terminal restoration and
 //! cancellation reuse the accepted command supervisor.
 
+use crate::argument_quote::write_argument;
 use crate::batch_cli::prepare_report;
 use crate::command_capture::{CommandOutcome, exit_code, supervise, wait_child};
 
@@ -11,27 +12,7 @@ use catcopy_store::{BatchStore, StoreDirectory};
 use std::ffi::OsString;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
 use std::process::{Command, Stdio};
-
-/// Provisional lossless shell-style argument quoting.
-///
-/// Exact Bash printf %q compatibility is separately
-/// qualified. Arguments are never evaluated as shell
-/// source by the execution engine.
-fn write_argument(destination: &mut impl Write, argument: &OsString) -> io::Result<()> {
-    destination.write_all(b"'")?;
-
-    for byte in argument.as_os_str().as_bytes() {
-        if *byte == b'\'' {
-            destination.write_all(b"'\\''")?;
-        } else {
-            destination.write_all(&[*byte])?;
-        }
-    }
-
-    destination.write_all(b"' ")
-}
 
 pub fn run(
     store: &StoreDirectory,

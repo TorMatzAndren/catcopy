@@ -204,3 +204,39 @@ Raw mode remains available for exact byte preservation.
 
 Dedicated interactive batch PTY qualification and
 exact legacy argument framing remain outstanding.
+
+## Native argument presentation
+
+Command headers use native shell-compatible quoting
+with deterministic C-locale presentation.
+
+Ordinary arguments remain readable without redundant
+surrounding quotes.
+
+Empty arguments, shell metacharacters, whitespace,
+control characters and non-UTF-8 bytes receive explicit
+representations.
+
+Argument presentation does not affect command execution.
+Original OS argument values are passed directly
+to the command without shell evaluation.
+
+Development qualification compares native presentation
+against Bash printf %q under LC_ALL=C.
+
+The printable escape table was established using
+the reference implementation rather than assumptions
+about individual shell metacharacters.
+
+Differential qualification includes every non-NUL
+byte in standalone, leading, embedded and trailing
+argument contexts.
+
+Bash is a development test oracle only.
+There is no Bash runtime dependency.
+
+These tests do not establish exhaustive equivalence
+for arbitrary argument sequences or every locale.
+
+Dedicated interactive batch PTY qualification and
+legacy destination/export integration remain pending.
