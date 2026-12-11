@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.4.2 — 2026-12-11
+
+- Isolate clipboard backend stdout and stderr from
+  execution-scoped output pipes.
+- Preserve persistent clipboard ownership after command exit.
+- Preserve synchronous backend diagnostics and exit status.
+- Apply isolation through the common backend dispatch boundary.
+- Add permanent descriptor lifecycle regression coverage
+  for xclip, xsel, wl-copy and pbcopy dispatch.
+- 81 passing functional and lifecycle regression checks.
+- Real X11 reproduction and correction verified using Xvfb.
+
+CR-00 qualification demonstrated that the previous xclip
+implementation could retain both execution output pipes
+after CatCopy had exited. The correction preserves text
+and file-reference clipboard contents while allowing EOF.
+
+Native clipboard qualification was performed with xclip.
+Other backend dispatch paths were verified using controlled
+persistent-process fixtures.
+
+This release does not change remote artifact transport
+or replace the existing clipboard backends.
+
+
 ## v0.4.1 — 2026-12-05
 
 - Silent successful stdin capture by default.

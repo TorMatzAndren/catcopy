@@ -222,7 +222,22 @@ clipboard_copy() {
     esac
   fi
 
-  backend_command "$selected" "$payload_type"
+  # Persistent clipboard owners must not inherit
+  # execution-scoped stdout or stderr pipes.
+  local backend_out backend_err backend_status=0
+
+  make_temp backend-out
+  backend_out="$REPLY"
+  make_temp backend-err
+  backend_err="$REPLY"
+
+  backend_command "$selected" "$payload_type" \
+      > "$backend_out" 2> "$backend_err" || backend_status=$?
+
+  cat -- "$backend_out"
+  cat -- "$backend_err" >&2
+
+  return "$backend_status"
 }
 
 is_local_target() {

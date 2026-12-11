@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 
-VERSION="${VERSION:-0.4.1}"
+VERSION="${VERSION:-0.4.2}"
 PACKAGE="catcopy"
 ARCH="all"
 
