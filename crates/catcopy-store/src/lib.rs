@@ -36,3 +36,6 @@ pub use selection_snapshot::{RepresentationMetadata, SelectionMetadata, Selectio
 mod selection_events;
 
 pub use selection_events::{SelectionEvent, SelectionSubscription};
+
+mod batch;
+pub use batch::BatchStore;
