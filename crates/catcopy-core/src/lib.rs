@@ -6,7 +6,7 @@
 //! application buses and storage policy.
 
 use sha2::{Digest, Sha256};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayloadKind {
@@ -44,7 +44,23 @@ pub struct ContentIntegrity {
 /// payload into memory.
 ///
 /// Content integrity is not ownership or access authority.
-pub fn inspect_stream(mut source: impl Read) -> io::Result<ContentIntegrity> {
+pub fn inspect_stream(source: impl Read) -> io::Result<ContentIntegrity> {
+    transfer_stream(source, io::sink())
+}
+
+/// Transfer bytes and calculate their integrity in one pass.
+///
+/// Memory use is independent of payload size.
+///
+/// On failure, the destination may contain a partial payload.
+/// Atomic publication is the caller's responsibility.
+///
+/// Success does not imply durable storage. The caller owns
+/// destination flushing, synchronization and publication.
+pub fn transfer_stream(
+    mut source: impl Read,
+    mut destination: impl Write,
+) -> io::Result<ContentIntegrity> {
     let mut hasher = Sha256::new();
     let mut size = 0_u64;
     let mut buffer = [0_u8; 65536];
@@ -59,11 +75,15 @@ pub fn inspect_stream(mut source: impl Read) -> io::Result<ContentIntegrity> {
             Err(error) => return Err(error),
         };
 
-        size = size
+        let next_size = size
             .checked_add(count as u64)
             .ok_or_else(|| io::Error::other("Payload size overflow"))?;
 
+        destination.write_all(&buffer[..count])?;
+
         hasher.update(&buffer[..count]);
+
+        size = next_size;
     }
 
     Ok(ContentIntegrity {
