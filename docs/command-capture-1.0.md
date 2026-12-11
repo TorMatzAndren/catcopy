@@ -132,3 +132,40 @@ headless captured commands.
 The standalone CLI installs its signal handlers for
 the lifetime of the invocation; this is not a reusable
 process-global signal manager for embedded libraries.
+
+## Native interactive terminal ownership
+
+Captured commands receive an independent process group
+while retaining the original Unix session.
+
+When CatCopy already belongs to the terminal foreground
+group, foreground ownership is transferred to the
+captured command group.
+
+Terminal foreground changes temporarily block SIGTTOU
+inside the isolated low-level signal module.
+
+The terminal is restored before normal return or
+explicit cancellation exit.
+
+CatCopy does not knowingly take foreground ownership
+from an unrelated interactive job.
+
+Interactive commands use the same descriptor-driven
+cancellation and atomic stdout publication mechanisms
+as headless commands.
+
+The actual PTY acceptance covers terminal input,
+successful output, command failure, keyboard SIGINT,
+external SIGINT, SIGTERM and SIGHUP.
+
+This implementation does not yet establish complete
+shell job-control semantics, terminal attribute
+restoration, SIGTSTP/fg/bg handling or graceful
+termination escalation.
+
+Foreground ownership checking and transfer are separate
+kernel operations, not an atomic compare-and-set.
+
+Immediate group termination remains the external
+cancellation policy.

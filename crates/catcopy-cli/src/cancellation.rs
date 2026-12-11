@@ -170,3 +170,45 @@ impl Drop for Cancellation {
         WAKE_FD.store(-1, Ordering::SeqCst);
     }
 }
+
+/// Temporarily block SIGTTOU while manipulating terminal
+/// foreground ownership.
+///
+/// This does not change the process's signal disposition.
+/// It must only be used by the standalone CLI thread.
+pub fn with_terminal_signal_blocked<T>(operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    // SAFETY: Both signal sets are initialized by libc
+    // before being used as inputs.
+    let mut mask: libc::sigset_t = unsafe { std::mem::zeroed() };
+
+    let mut previous: libc::sigset_t = unsafe { std::mem::zeroed() };
+
+    unsafe {
+        if libc::sigemptyset(&mut mask) != 0 || libc::sigaddset(&mut mask, libc::SIGTTOU) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+
+    // SAFETY: The pointers reference valid signal sets.
+    let result = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &mask, &mut previous) };
+
+    if result != 0 {
+        return Err(io::Error::from_raw_os_error(result));
+    }
+
+    struct RestoreMask(libc::sigset_t);
+
+    impl Drop for RestoreMask {
+        fn drop(&mut self) {
+            // SAFETY: The previous mask was obtained
+            // from a successful pthread_sigmask call.
+            unsafe {
+                libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut());
+            }
+        }
+    }
+
+    let _restore = RestoreMask(previous);
+
+    operation()
+}

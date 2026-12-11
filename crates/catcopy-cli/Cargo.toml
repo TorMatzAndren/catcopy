@@ -12,5 +12,5 @@ path = "src/main.rs"
 [dependencies]
 catcopy-core = { path = "../catcopy-core" }
 catcopy-store = { path = "../catcopy-store" }
-rustix = { version = "=1.1.5", features = ["process", "fs"] }
+rustix = { version = "=1.1.5", features = ["process", "fs", "termios"] }
 libc = "=0.2.191"

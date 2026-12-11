@@ -1,10 +1,8 @@
 //! Native process ownership for command capture.
 //!
-//! Headless commands receive independent process groups.
-//! Interactive terminal ownership remains unchanged until
-//! the dedicated terminal lifecycle implementation.
+//! Captured commands receive independent process groups
+//! while retaining their original Unix session.
 
-use rustix::fs::{Mode, OFlags, open};
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use std::io;
@@ -14,32 +12,14 @@ use std::process::{Child, Command};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessOwnership {
     IndependentGroup,
-    InheritedGroup,
 }
 
 impl ProcessOwnership {
-    /// Preserve current interactive behavior.
-    ///
-    /// A controlling terminal requires a separate
-    /// foreground-transfer and restoration contract.
+    /// Configure an independently owned process group.
     pub fn configure(command: &mut Command) -> Self {
-        match open(
-            "/dev/tty",
-            OFlags::RDONLY | OFlags::NOCTTY | OFlags::CLOEXEC,
-            Mode::empty(),
-        ) {
-            Err(rustix::io::Errno::NXIO)
-            | Err(rustix::io::Errno::NODEV)
-            | Err(rustix::io::Errno::NOENT) => {
-                command.process_group(0);
+        command.process_group(0);
 
-                Self::IndependentGroup
-            }
-
-            // An existing terminal or uncertain terminal
-            // availability must not trigger isolation yet.
-            _ => Self::InheritedGroup,
-        }
+        Self::IndependentGroup
     }
 
     /// Abort a failed capture.

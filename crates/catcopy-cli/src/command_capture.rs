@@ -9,6 +9,7 @@ use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
 use crate::cancellation::Cancellation;
+use crate::terminal_ownership::TerminalOwnership;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -113,6 +114,8 @@ pub fn run(
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing command to capture"))?;
 
+    let mut terminal = TerminalOwnership::discover()?;
+
     let mut command = Command::new(program);
 
     command
@@ -149,6 +152,14 @@ pub fn run(
         }
     };
 
+    if let Some(terminal) = &mut terminal
+        && let Err(error) = terminal.transfer(&child)
+    {
+        ownership.abort_unreaped(&mut child)?;
+
+        return Err(error);
+    }
+
     let mut reaped = false;
 
     let result = (|| {
@@ -174,12 +185,25 @@ pub fn run(
         )
     })();
 
+    let restoration = match &mut terminal {
+        Some(terminal) => terminal.restore(),
+        None => Ok(()),
+    };
+
     if let Some(signal) = cancellation.as_ref().and_then(Cancellation::signal) {
         if !reaped {
             ownership.abort_unreaped(&mut child)?;
         }
 
         std::process::exit(128 + signal);
+    }
+
+    if let Err(error) = restoration {
+        if !reaped {
+            ownership.abort_unreaped(&mut child)?;
+        }
+
+        return Err(error);
     }
 
     match result {
