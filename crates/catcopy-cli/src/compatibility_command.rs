@@ -8,14 +8,30 @@ use crate::command_capture::{CommandOutcome, exit_code, supervise, wait_child};
 use catcopy_core::PayloadKind;
 use catcopy_store::StoreDirectory;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-pub fn run(arguments: &[OsString], stdout: bool, quiet: bool) -> io::Result<()> {
+pub fn run(
+    arguments: &[OsString],
+    stdout: bool,
+    quiet: bool,
+    remote_host: Option<&OsStr>,
+) -> io::Result<()> {
+    if let Some(host) = remote_host {
+        crate::remote::validate_host(host)?;
+
+        if stdout {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Conflicting command destinations",
+            ));
+        }
+    }
+
     let (program, operands) = arguments
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing command to capture"))?;
@@ -90,7 +106,9 @@ pub fn run(arguments: &[OsString], stdout: bool, quiet: bool) -> io::Result<()> 
 
     prepared.seek(SeekFrom::Start(0))?;
 
-    if stdout {
+    if let Some(host) = remote_host {
+        crate::remote::send_prepared(host, prepared)?;
+    } else if stdout {
         let mut output = io::stdout().lock();
 
         io::copy(&mut prepared, &mut output)?;
@@ -103,7 +121,13 @@ pub fn run(arguments: &[OsString], stdout: bool, quiet: bool) -> io::Result<()> 
     if !quiet {
         let mut output = io::stderr().lock();
 
-        if !stdout {
+        if let Some(host) = remote_host {
+            writeln!(
+                output,
+                "Copied to remote clipboard: {}",
+                host.to_string_lossy(),
+            )?;
+        } else if !stdout {
             output.write_all(b"Copied to clipboard\n")?;
         }
 

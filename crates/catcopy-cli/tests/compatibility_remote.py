@@ -281,7 +281,11 @@ raise SystemExit(result.returncode)
             "plain.txt", "missing.txt",
         ),
         (
-            "--to", "test-host",
+            "--to", "test-host", "--stdout",
+            "--", "/bin/touch", "sentinel",
+        ),
+        (
+            "--to", "test-host", "--file",
             "--", "/bin/touch", "sentinel",
         ),
         (
@@ -367,6 +371,178 @@ raise SystemExit(result.returncode)
     assert recorded[4] == "user@localhost"
 
     print("PASS: User-qualified destinations retain SSH semantics")
+
+    # Restore a known local selection before remote
+    # command qualification.
+    native("--copy", data=b"local command sentinel")
+
+    local_before = inspect(local)
+
+    def command(*args, expected=0, data=b""):
+        result = subprocess.run(
+            [
+                str(executable),
+                "--to", "test-host",
+                *args,
+            ],
+            cwd=root,
+            env=environment,
+            input=data,
+            capture_output=True,
+            start_new_session=True,
+            timeout=10,
+        )
+
+        assert result.returncode == expected, (
+            args,
+            result.returncode,
+            result.stderr,
+        )
+
+        assert inspect(local) == local_before
+
+        return result
+
+    result = command(
+        "--", "/bin/printf", "%s",
+        "remote command output",
+    )
+
+    assert result.stdout == b""
+
+    assert b"Copied to remote clipboard: test-host" in (
+        result.stderr
+    )
+
+    assert paste(remote) == b"remote command output"
+
+    print("PASS: Successful remote command publication")
+
+    result = command(
+        "--quiet", "--",
+        sys.executable, "-c",
+        "import os; "
+        "os.write(1, b'captured stdout'); "
+        "os.write(2, b'independent stderr')",
+    )
+
+    assert result.stdout == b""
+    assert result.stderr == b"independent stderr"
+    assert paste(remote) == b"captured stdout"
+
+    print("PASS: Remote command stderr remains local")
+
+    result = command(
+        "--quiet", "--",
+        sys.executable, "-c",
+        "import os; os.write(1, b'failure diagnostic'); "
+        "raise SystemExit(37)",
+        expected=37,
+    )
+
+    assert result.stdout == b""
+    assert result.stderr == b""
+    assert paste(remote) == b"failure diagnostic"
+
+    print("PASS: Failed remote command publishes diagnostics and retains status")
+
+    remote_before = inspect(remote)
+    previous_log = log.read_bytes()
+
+    command(
+        "--quiet", "--",
+        sys.executable, "-c",
+        "raise SystemExit(42)",
+        expected=42,
+    )
+
+    assert inspect(remote) == remote_before
+    assert log.read_bytes() == previous_log
+
+    print("PASS: Empty failed command does not initiate SSH")
+
+    command(
+        "--quiet", "--", "/bin/true",
+    )
+
+    assert paste(remote) == b""
+
+    print("PASS: Successful empty remote command publishes")
+
+    command(
+        "--quiet", "--", "/bin/cat",
+        data=fixture,
+    )
+
+    assert paste(remote) == fixture
+
+    print("PASS: Exact binary command output delivered remotely")
+
+    remote_before = inspect(remote)
+    previous_log = log.read_bytes()
+
+    command(
+        "--quiet", "--",
+        str(root / "missing-executable"),
+        expected=127,
+    )
+
+    assert inspect(remote) == remote_before
+    assert log.read_bytes() == previous_log
+
+    print("PASS: Command launch failure does not initiate SSH")
+
+    argument = "$(touch sentinel); --to other --stdout"
+
+    command(
+        "--quiet", "--",
+        "/bin/printf", "%s", argument,
+    )
+
+    assert paste(remote) == argument.encode()
+    assert not (root / "sentinel").exists()
+
+    print("PASS: Literal command arguments preserved")
+
+    command(
+        "--quiet", "--",
+        "/bin/touch", "local-execution",
+    )
+
+    assert (root / "local-execution").is_file()
+
+    print("PASS: Source command executes locally")
+
+    remote_before = inspect(remote)
+
+    environment["TEST_SSH_MODE"] = "failure"
+
+    result = command(
+        "--quiet", "--",
+        "/bin/printf", "%s", "failed delivery",
+        expected=1,
+    )
+
+    assert b"delivery failed" in result.stderr
+    assert inspect(remote) == remote_before
+
+    print("PASS: Transport failure takes precedence over command success")
+
+    environment["TEST_SSH_MODE"] = "normal"
+
+    previous_log = log.read_bytes()
+
+    c(
+        "--quiet", "--to", "localhost",
+        "--", "/bin/printf", "%s",
+        "direct local command",
+    )
+
+    assert paste(local) == b"direct local command"
+    assert log.read_bytes() == previous_log
+    assert inspect(remote) == remote_before
+
+    print("PASS: Local command destination bypasses SSH")
 
     native("--clear")
     native("--clear", store=remote)

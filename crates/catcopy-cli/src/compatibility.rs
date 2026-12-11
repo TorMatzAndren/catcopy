@@ -77,6 +77,7 @@ Usage:
 
   c --to HOST
   c --to HOST FILE [FILE ...]
+  c --to HOST -- COMMAND [ARG ...]
 
   c --version
   c --help
@@ -93,7 +94,8 @@ Explicit --file and --text override classification.
 The native backend is independent of graphical sessions.
 Optional graphical interoperability is not yet integrated.
 Remote stdin and framed file capture use optional SSH.
-Remote ordinary commands and batches are not yet enabled.
+Remote command capture executes locally.
+Remote batch destinations are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -229,14 +231,11 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         .filter(|host| !crate::remote::is_local_target(host));
 
     if let Some(command) = command {
-        if remote_host.is_some() {
-            return Err(invalid("Remote command capture is not yet enabled"));
-        }
-
         return crate::compatibility_command::run(
             command,
             destination == Some(Destination::Stdout),
             status == StatusMode::Quiet,
+            remote_host,
         );
     }
 

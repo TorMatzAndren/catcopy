@@ -531,3 +531,50 @@ remain outstanding.
 This qualification uses an SSH test double and the
 actual receiver. Real cross-architecture transport
 was separately qualified in CC1-07D.2.
+
+## CC1-07D.3B: Remote ordinary command destinations
+
+    c --to HOST -- COMMAND [ARG ...]
+
+The source command executes locally.
+
+Command stdout is captured through the existing
+native command supervisor and compatibility consumer.
+
+The completed anonymous payload is delivered through
+the qualified SSH transport instead of replacing
+the local clipboard.
+
+Successful commands deliver captured output,
+including an empty payload.
+
+Failed commands with captured stdout deliver
+that output before returning the original command
+status, provided delivery succeeds.
+
+Failed commands without output and command launch
+failures do not initiate SSH delivery.
+
+Transport failure takes precedence over the original
+source command status and is reported as an
+infrastructure failure.
+
+Inherited command stderr remains local.
+
+Literal arguments are passed to the source executable
+without shell evaluation.
+
+Local destination aliases bypass SSH and retain
+ordinary local command publication.
+
+No independent remote command execution interface
+is introduced.
+
+The native command supervisor, SSH transport,
+receiver and storage engines remain unchanged.
+
+Cancellation outside active supervised execution
+retains the previously documented limitations.
+
+Remote batch destination integration remains
+outstanding.
