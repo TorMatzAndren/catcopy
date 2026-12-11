@@ -1,0 +1,158 @@
+//! Descriptor-relative payload retrieval and release.
+//!
+//! Metadata inspection is distinct from content verification.
+//! Published entries are immutable by API contract.
+
+use crate::{
+    StoreDirectory,
+    format::{HEADER_SIZE, decode},
+};
+
+use catcopy_core::{PayloadId, PayloadMetadata, inspect_stream};
+
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, unlinkat};
+
+use rustix::process::geteuid;
+
+use std::fs::File;
+use std::io::{self, Read, Take};
+
+/// A payload stream positioned after its storage header.
+///
+/// Reading is bounded by the declared payload size.
+/// Integrity verification is a separate operation.
+#[derive(Debug)]
+pub struct PayloadReader {
+    metadata: PayloadMetadata,
+    reader: Take<File>,
+}
+
+impl PayloadReader {
+    pub fn metadata(&self) -> &PayloadMetadata {
+        &self.metadata
+    }
+
+    pub fn remaining(&self) -> u64 {
+        self.reader.limit()
+    }
+}
+
+impl Read for PayloadReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.reader.read(buffer)
+    }
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn denied(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, message)
+}
+
+impl StoreDirectory {
+    /// Open a published payload without following symlinks.
+    ///
+    /// Validates type, ownership, permissions, link count,
+    /// format version, identity and stored length.
+    ///
+    /// Does not independently verify the content digest.
+    pub fn open_payload(&self, id: PayloadId) -> io::Result<PayloadReader> {
+        let name = id.to_string();
+
+        let descriptor = openat(
+            self,
+            name.as_str(),
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?;
+
+        let stat = fstat(&descriptor)?;
+
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(invalid("Payload is not a regular file"));
+        }
+
+        if stat.st_uid != geteuid().as_raw() {
+            return Err(denied("Payload has incorrect ownership"));
+        }
+
+        if stat.st_mode & 0o7777 != 0o600 {
+            return Err(denied("Payload permissions must be 0600"));
+        }
+
+        if stat.st_nlink != 1 {
+            return Err(denied("Payload must have exactly one link"));
+        }
+
+        let mut file = File::from(descriptor);
+
+        let mut header = [0_u8; HEADER_SIZE];
+
+        file.read_exact(&mut header)?;
+
+        let metadata = decode(&header)?;
+
+        if metadata.id != id {
+            return Err(invalid("Payload identity mismatch"));
+        }
+
+        let expected_length = metadata
+            .integrity
+            .size
+            .checked_add(HEADER_SIZE as u64)
+            .ok_or_else(|| invalid("Payload length overflow"))?;
+
+        let actual_length = file.metadata()?.len();
+
+        if actual_length != expected_length {
+            return Err(invalid("Stored payload length mismatch"));
+        }
+
+        let reader = file.take(metadata.integrity.size);
+
+        Ok(PayloadReader { metadata, reader })
+    }
+
+    /// Inspect structurally validated metadata.
+    ///
+    /// Does not establish content integrity.
+    pub fn inspect(&self, id: PayloadId) -> io::Result<PayloadMetadata> {
+        let reader = self.open_payload(id)?;
+
+        Ok(*reader.metadata())
+    }
+
+    /// Independently verify the stored payload bytes.
+    pub fn verify(&self, id: PayloadId) -> io::Result<PayloadMetadata> {
+        let mut reader = self.open_payload(id)?;
+
+        let metadata = *reader.metadata();
+
+        let actual = inspect_stream(&mut reader)?;
+
+        if actual != metadata.integrity {
+            return Err(invalid("Payload integrity mismatch"));
+        }
+
+        Ok(metadata)
+    }
+
+    /// Remove a published entry from the store.
+    ///
+    /// Existing open descriptors remain readable.
+    /// New opens fail once removal completes.
+    ///
+    /// This is namespace removal, not secure erasure.
+    pub fn remove(&self, id: PayloadId) -> io::Result<()> {
+        // Refuse malformed or unsafe entries.
+        let _reader = self.open_payload(id)?;
+
+        let name = id.to_string();
+
+        unlinkat(self, name.as_str(), AtFlags::empty())?;
+
+        Ok(())
+    }
+}

@@ -12,3 +12,7 @@ mod directory;
 pub use directory::StoreDirectory;
 
 mod publication;
+
+mod retrieval;
+
+pub use retrieval::PayloadReader;
