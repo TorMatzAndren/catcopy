@@ -192,7 +192,7 @@ pub fn run(
 
     if let Some(signal) = cancellation.as_ref().and_then(Cancellation::signal) {
         if !reaped {
-            ownership.abort_unreaped(&mut child)?;
+            ownership.terminate_unreaped(&mut child)?;
         }
 
         std::process::exit(128 + signal);

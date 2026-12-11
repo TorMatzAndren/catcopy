@@ -70,3 +70,47 @@ impl ProcessOwnership {
         Ok(())
     }
 }
+
+impl ProcessOwnership {
+    /// Allow graceful termination before forcing the
+    /// remaining owned process group to terminate.
+    ///
+    /// The caller must retain an unreaped direct child.
+    /// Do not reap the leader during the grace period:
+    /// its identity anchors the original group.
+    ///
+    /// Even if the leader exits, ordinary descendants
+    /// receive the final group termination signal.
+    pub fn terminate_unreaped(self, child: &mut Child) -> io::Result<()> {
+        const GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+        let raw = i32::try_from(child.id()).map_err(io::Error::other)?;
+
+        let group = Pid::from_raw(raw)
+            .filter(|_| raw > 1)
+            .ok_or_else(|| io::Error::other("Invalid owned process group"))?;
+
+        match kill_process_group(group, Signal::TERM) {
+            Ok(()) => {}
+
+            Err(rustix::io::Errno::SRCH) => {
+                return self.abort_unreaped(child);
+            }
+
+            Err(error) => {
+                self.abort_unreaped(child)?;
+
+                return Err(error.into());
+            }
+        }
+
+        // Sleep once for the complete grace period.
+        // No process-state polling or supervisor thread.
+        //
+        // Deliberately retain the leader until the final
+        // signal, including when it has already exited.
+        std::thread::sleep(GRACE);
+
+        self.abort_unreaped(child)
+    }
+}

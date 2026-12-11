@@ -169,3 +169,44 @@ kernel operations, not an atomic compare-and-set.
 
 Immediate group termination remains the external
 cancellation policy.
+
+## Graceful external cancellation
+
+This section supersedes the earlier immediate external
+cancellation policy.
+
+External cancellation now sends SIGTERM to the owned
+process group, retains the unreaped direct-child identity,
+allows a three-second grace period, then applies SIGKILL
+to the remaining group and reaps the direct child.
+
+The direct child's exit during the grace period does not
+prevent termination of surviving group members.
+
+The full grace period is intentionally retained rather
+than periodically inspecting descendant process state.
+
+This means even a promptly terminating command normally
+takes approximately three seconds to complete external
+cancellation. Earlier sub-millisecond measurements describe
+the previous immediate-termination implementation.
+
+Storage and capture failures retain immediate termination.
+
+The original external cancellation signal determines the
+CLI exit status, independently of the signals used during
+child-group cleanup.
+
+No additional supervisor thread, persistent process or
+dependency package is required.
+
+The three-second grace interval is not a universal upper
+bound on kernel termination or process reaping. Processes
+stuck in uninterruptible kernel operations may take longer.
+
+Descendants which leave the owned process group remain
+outside the group cleanup guarantee.
+
+The standalone command runner does not implement full
+shell job control or cancellation after forced termination
+of CatCopy itself.
