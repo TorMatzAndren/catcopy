@@ -16,6 +16,12 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+#[derive(Clone, Copy)]
+enum Destination {
+    Stdout,
+    Clipboard,
+}
+
 enum Operation {
     Append,
     Show,
@@ -23,50 +29,162 @@ enum Operation {
     Command(Vec<OsString>, bool),
 }
 
-pub fn run(arguments: &[OsString]) -> io::Result<()> {
-    let [flag, name, rest @ ..] = arguments else {
-        return Err(invalid("Expected --batch NAME OPERATION"));
-    };
+struct Options {
+    name: String,
+    operation: Operation,
+    destination: Option<Destination>,
+    store: Option<std::path::PathBuf>,
+}
 
-    if flag != "--batch" {
-        return Err(invalid("Invalid batch operation"));
+/// Recognize batch requests without interpreting tokens
+/// belonging to a command after the execution separator.
+pub fn recognizes(arguments: &[OsString]) -> bool {
+    let mut index = 0;
+
+    while index < arguments.len() {
+        match arguments[index].to_str() {
+            Some("--") => return false,
+            Some("--batch") => return true,
+            Some("--store") => index += 2,
+            _ => index += 1,
+        }
     }
 
-    let name = name
-        .to_str()
-        .ok_or_else(|| invalid("Batch name must be UTF-8"))?;
+    false
+}
 
-    BatchStore::validate_name(name)?;
+fn parse(arguments: &[OsString]) -> io::Result<Options> {
+    let mut name = None;
+    let mut operation = None;
+    let mut destination = None;
+    let mut store = None;
+    let mut raw = false;
+    let mut index = 0;
 
-    let operation = match rest {
-        [operation] if operation == "--append" => Operation::Append,
+    while index < arguments.len() {
+        match arguments[index].to_str() {
+            Some("--batch") => {
+                if name.is_some() {
+                    return Err(invalid("Duplicate batch selector"));
+                }
 
-        [operation] if operation == "--show" => Operation::Show,
+                index += 1;
 
-        [operation] if operation == "--clear" => Operation::Clear,
+                let value = arguments
+                    .get(index)
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| invalid("Missing batch name"))?;
 
-        [separator, command @ ..] if separator == "--" && !command.is_empty() => {
-            Operation::Command(command.to_vec(), false)
+                BatchStore::validate_name(value)?;
+
+                name = Some(value.to_owned());
+            }
+
+            Some("--store") => {
+                if store.is_some() {
+                    return Err(invalid("Duplicate store selector"));
+                }
+
+                index += 1;
+
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| invalid("Missing store path"))?;
+
+                store = Some(std::path::PathBuf::from(value));
+            }
+
+            Some("--stdout" | "--clipboard") => {
+                if destination.is_some() {
+                    return Err(invalid("Duplicate batch destination"));
+                }
+
+                destination = Some(if arguments[index] == "--clipboard" {
+                    Destination::Clipboard
+                } else {
+                    Destination::Stdout
+                });
+            }
+
+            Some("--append" | "--show" | "--clear") => {
+                if operation.is_some() {
+                    return Err(invalid("Multiple batch operations"));
+                }
+
+                operation = Some(match arguments[index].to_str() {
+                    Some("--append") => Operation::Append,
+                    Some("--show") => Operation::Show,
+                    Some("--clear") => Operation::Clear,
+                    _ => unreachable!(),
+                });
+            }
+
+            Some("--raw") => {
+                if raw {
+                    return Err(invalid("Duplicate raw option"));
+                }
+
+                raw = true;
+            }
+
+            Some("--") => {
+                if operation.is_some() {
+                    return Err(invalid("Multiple batch operations"));
+                }
+
+                let command = &arguments[index + 1..];
+
+                if command.is_empty() {
+                    return Err(invalid("Missing batch command"));
+                }
+
+                operation = Some(Operation::Command(command.to_vec(), raw));
+
+                break;
+            }
+
+            _ => return Err(invalid("Invalid batch option")),
         }
 
-        [raw, separator, command @ ..]
-            if raw == "--raw" && separator == "--" && !command.is_empty() =>
-        {
-            Operation::Command(command.to_vec(), true)
-        }
+        index += 1;
+    }
 
-        _ => return Err(invalid("Invalid batch operation")),
-    };
+    let name = name.ok_or_else(|| invalid("Missing batch selector"))?;
 
-    let store = match std::env::var_os("CATCOPY_STORE") {
-        Some(path) => StoreDirectory::open(std::path::PathBuf::from(path))?,
+    let operation = operation.ok_or_else(|| invalid("Missing batch operation"))?;
 
+    if raw && !matches!(&operation, Operation::Command(..)) {
+        return Err(invalid("Raw mode requires a command"));
+    }
+
+    if destination.is_some() && !matches!(&operation, Operation::Show) {
+        return Err(invalid("Destination requires batch show"));
+    }
+
+    Ok(Options {
+        name,
+        operation,
+        destination,
+        store,
+    })
+}
+
+pub fn run(arguments: &[OsString]) -> io::Result<()> {
+    let options = parse(arguments)?;
+
+    let name = options.name.as_str();
+
+    let store = match options
+        .store
+        .or_else(|| std::env::var_os("CATCOPY_STORE").map(std::path::PathBuf::from))
+    {
+        Some(path) => StoreDirectory::open(path)?,
         None => StoreDirectory::open_default()?,
     };
 
     let batches = BatchStore::open(&store)?;
 
-    match operation {
+    match options.operation {
         Operation::Command(arguments, raw) => {
             crate::batch_command::run(&store, &batches, name, &arguments, raw)
         }
@@ -92,11 +210,25 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         Operation::Show => {
             let mut reader = batches.open_batch(name)?;
 
-            let mut stdout = io::stdout().lock();
+            match options.destination.unwrap_or(Destination::Stdout) {
+                Destination::Stdout => {
+                    let mut stdout = io::stdout().lock();
 
-            io::copy(&mut reader, &mut stdout)?;
+                    io::copy(&mut reader, &mut stdout)?;
 
-            stdout.flush()
+                    stdout.flush()
+                }
+
+                Destination::Clipboard => {
+                    store.copy_selection(
+                        "clipboard",
+                        &mut reader,
+                        catcopy_core::PayloadKind::Bytes,
+                    )?;
+
+                    Ok(())
+                }
+            }
         }
 
         Operation::Clear => batches.clear(name),

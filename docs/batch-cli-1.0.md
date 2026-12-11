@@ -276,3 +276,49 @@ control or supervision of deliberately escaped
 descendants.
 
 No runtime implementation changes were required.
+
+## Explicit batch destinations
+
+    catcopy-native --batch NAME --show
+    catcopy-native --batch NAME --show --stdout
+    catcopy-native --batch NAME --show --clipboard
+
+Show defaults to stdout and does not change clipboard
+state.
+
+Explicit clipboard export publishes the complete
+committed report through the native selection engine.
+
+The report remains available after publication.
+Every explicit publication receives a distinct
+clipboard publication identity.
+
+Missing reports fail without changing clipboard state.
+
+Exact report bytes are retained, including empty and
+binary reports. The initial export uses the native
+untyped byte representation.
+
+Global batch options may appear in flexible order
+before the command execution separator.
+
+An explicit --store overrides CATCOPY_STORE and the
+native default discovery policy.
+
+Duplicate selectors, incompatible destinations and
+multiple operations are rejected before execution.
+
+Arguments following the command execution separator
+are passed unchanged to the command.
+
+Destinations currently apply only to batch show.
+
+Ordinary report append and command capture remain
+independent of user clipboard publication.
+
+Legacy automatic publication following command append
+and safe path export remain outstanding compatibility
+work.
+
+No additional dependencies, storage format changes
+or process supervision changes are introduced.

@@ -182,10 +182,7 @@ fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> 
 fn run() -> io::Result<()> {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
 
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "--batch")
-    {
+    if batch_cli::recognizes(&arguments) {
         return batch_cli::run(&arguments);
     }
 
