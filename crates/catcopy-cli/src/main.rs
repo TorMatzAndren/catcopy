@@ -22,6 +22,11 @@ Usage:
   catcopy-native --paste [--mime TYPE] [--selection NAME] [--store DIRECTORY]
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
   catcopy-native --types [--selection NAME] [--store DIRECTORY]
+  catcopy-native --copy --representation TYPE FILE [--representation TYPE FILE ...]
+
+Multiple representations are published atomically.
+The first representation is the default paste format.
+--types lists all available MIME representations.
 
 MIME declarations identify payload representations.
 Untyped data is application/octet-stream.

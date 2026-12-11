@@ -190,12 +190,18 @@ impl StoreDirectory {
     pub fn open_bundle(&self, name: &str) -> io::Result<BundleReader> {
         let entry = selection_entry(name)?;
 
-        let mut file = self.open_payload_file(&entry, false)?;
+        let file = self.open_payload_file(&entry, false)?;
 
+        BundleReader::from_file(file)
+    }
+}
+
+impl BundleReader {
+    pub(crate) fn from_file(mut file: File) -> io::Result<Self> {
         let length = file.metadata()?.len();
 
         let index = BundleIndex::read(&mut file, length)?;
 
-        Ok(BundleReader { file, index })
+        Ok(Self { file, index })
     }
 }

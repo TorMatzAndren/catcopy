@@ -28,3 +28,7 @@ mod bundle_selection;
 pub use bundle_selection::representation_overhead;
 
 pub use bundle_selection::BundleReader;
+
+mod selection_snapshot;
+
+pub use selection_snapshot::SelectionSnapshot;

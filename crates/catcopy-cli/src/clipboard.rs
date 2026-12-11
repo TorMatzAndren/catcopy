@@ -4,6 +4,7 @@ use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -22,7 +23,16 @@ fn invalid(message: &'static str) -> io::Error {
 pub fn recognizes(argument: &OsString) -> bool {
     matches!(
         argument.to_str(),
-        Some("--copy" | "--paste" | "--clear" | "--types" | "--mime" | "--selection" | "--store")
+        Some(
+            "--copy"
+                | "--paste"
+                | "--clear"
+                | "--types"
+                | "--mime"
+                | "--representation"
+                | "--selection"
+                | "--store"
+        )
     )
 }
 
@@ -31,6 +41,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut selection = None;
     let mut directory = None;
     let mut media_type: Option<MediaType> = None;
+
+    let mut representations: Vec<(MediaType, PathBuf)> = Vec::new();
 
     let mut arguments = arguments.iter();
 
@@ -87,6 +99,22 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 media_type = Some(declaration.parse::<MediaType>()?);
             }
 
+            Some("--representation") => {
+                let declaration = arguments
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| invalid("Missing representation MIME type"))?
+                    .parse::<MediaType>()?;
+
+                let path = PathBuf::from(
+                    arguments
+                        .next()
+                        .ok_or_else(|| invalid("Missing representation file"))?,
+                );
+
+                representations.push((declaration, path));
+            }
+
             _ => {
                 return Err(invalid("Unknown native clipboard argument"));
             }
@@ -97,6 +125,12 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     if media_type.is_some() && matches!(operation, Operation::Clear | Operation::Types) {
         return Err(invalid("MIME selection requires copy or paste"));
+    }
+
+    if !representations.is_empty()
+        && (!matches!(operation, Operation::Copy) || media_type.is_some())
+    {
+        return Err(invalid("Representations require copy without --mime"));
     }
 
     let selection = selection.unwrap_or("clipboard");
@@ -110,7 +144,25 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     match operation {
         Operation::Copy => {
-            if let Some(media_type) = media_type.as_ref() {
+            if !representations.is_empty() {
+                let mut inputs = Vec::new();
+
+                for (declaration, path) in representations {
+                    if !path.metadata()?.is_file() {
+                        return Err(invalid("Representation source must be a regular file"));
+                    }
+
+                    let file = File::open(path)?;
+
+                    if !file.metadata()?.is_file() {
+                        return Err(invalid("Representation source must be a regular file"));
+                    }
+
+                    inputs.push((declaration, file));
+                }
+
+                store.copy_bundle(selection, inputs)?;
+            } else if let Some(media_type) = media_type.as_ref() {
                 let kind = if media_type.essence() == "text/uri-list" {
                     PayloadKind::FileReference
                 } else if media_type.essence().starts_with("text/") {
@@ -128,37 +180,23 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         }
 
         Operation::Paste => {
-            let mut reader = store.open_selection(selection)?;
-
-            if let Some(requested) = media_type.as_ref()
-                && reader.effective_media_type() != requested.as_str()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "Requested MIME representation is unavailable",
-                ));
-            }
+            let snapshot = store.open_selection_snapshot(selection)?;
 
             let mut output = io::stdout().lock();
 
-            io::copy(&mut reader, &mut output)?;
-
-            if reader.remaining() != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "Incomplete clipboard payload",
-                ));
-            }
+            snapshot.paste(media_type.as_ref(), &mut output)?;
 
             output.flush()
         }
 
         Operation::Types => {
-            let reader = store.open_selection(selection)?;
+            let snapshot = store.open_selection_snapshot(selection)?;
 
             let mut output = io::stdout().lock();
 
-            writeln!(output, "{}", reader.effective_media_type(),)?;
+            for declaration in snapshot.media_types() {
+                writeln!(output, "{declaration}")?;
+            }
 
             output.flush()
         }

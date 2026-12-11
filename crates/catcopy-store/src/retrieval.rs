@@ -108,8 +108,15 @@ impl StoreDirectory {
         name: &str,
         expected_id: Option<PayloadId>,
     ) -> io::Result<PayloadReader> {
-        let mut file = self.open_payload_file(name, expected_id.is_some())?;
+        let file = self.open_payload_file(name, expected_id.is_some())?;
 
+        Self::decode_payload_file(file, expected_id)
+    }
+
+    pub(crate) fn decode_payload_file(
+        mut file: File,
+        expected_id: Option<PayloadId>,
+    ) -> io::Result<PayloadReader> {
         let (metadata, media_type, prefix_length) = read_header(&mut file)?;
 
         if expected_id.is_some_and(|id| metadata.id != id) {
