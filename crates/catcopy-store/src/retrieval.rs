@@ -59,11 +59,17 @@ impl StoreDirectory {
     ///
     /// Does not independently verify the content digest.
     pub fn open_payload(&self, id: PayloadId) -> io::Result<PayloadReader> {
-        let name = id.to_string();
+        self.open_entry(&id.to_string(), Some(id))
+    }
 
+    pub(crate) fn open_entry(
+        &self,
+        name: &str,
+        expected_id: Option<PayloadId>,
+    ) -> io::Result<PayloadReader> {
         let descriptor = openat(
             self,
-            name.as_str(),
+            name,
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         )?;
@@ -82,7 +88,7 @@ impl StoreDirectory {
             return Err(denied("Payload permissions must be 0600"));
         }
 
-        if stat.st_nlink != 1 {
+        if stat.st_nlink > 1 || (stat.st_nlink == 0 && expected_id.is_some()) {
             return Err(denied("Payload must have exactly one link"));
         }
 
@@ -94,7 +100,7 @@ impl StoreDirectory {
 
         let metadata = decode(&header)?;
 
-        if metadata.id != id {
+        if expected_id.is_some_and(|id| metadata.id != id) {
             return Err(invalid("Payload identity mismatch"));
         }
 

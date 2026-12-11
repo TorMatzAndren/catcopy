@@ -58,6 +58,39 @@ impl StoreDirectory {
     ) -> io::Result<PayloadMetadata> {
         let name = id.to_string();
 
+        let (file, metadata) = self.stage_payload(source, kind, id, expected)?;
+
+        // Publish the completed anonymous inode.
+        // linkat cannot replace an existing entry.
+        //
+        // The procfs descriptor reference permits
+        // unprivileged publication without resolving
+        // the original store directory pathname.
+        let descriptor_path = format!("/proc/self/fd/{}", file.as_raw_fd());
+
+        linkat(
+            CWD,
+            descriptor_path.as_str(),
+            self,
+            name.as_str(),
+            AtFlags::SYMLINK_FOLLOW,
+        )?;
+
+        Ok(metadata)
+    }
+}
+
+impl StoreDirectory {
+    /// Prepare a complete anonymous payload.
+    ///
+    /// No directory entry is created by this operation.
+    pub(crate) fn stage_payload(
+        &self,
+        source: impl Read,
+        kind: PayloadKind,
+        id: PayloadId,
+        expected: Option<ContentIntegrity>,
+    ) -> io::Result<(File, PayloadMetadata)> {
         // Anonymous staging has no directory entry.
         // The kernel releases unpublished storage when
         // its final descriptor closes.
@@ -107,23 +140,7 @@ impl StoreDirectory {
 
         file.sync_all()?;
 
-        // Publish the completed anonymous inode.
-        // linkat cannot replace an existing entry.
-        //
-        // The procfs descriptor reference permits
-        // unprivileged publication without resolving
-        // the original store directory pathname.
-        let descriptor_path = format!("/proc/self/fd/{}", file.as_raw_fd());
-
-        linkat(
-            CWD,
-            descriptor_path.as_str(),
-            self,
-            name.as_str(),
-            AtFlags::SYMLINK_FOLLOW,
-        )?;
-
-        Ok(metadata)
+        Ok((file, metadata))
     }
 }
 

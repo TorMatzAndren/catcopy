@@ -1,0 +1,132 @@
+//! Native clipboard selections.
+//!
+//! Selections own their payloads directly. Replacement
+//! uses atomic namespace operations, not a reference database.
+
+use crate::{PayloadReader, StoreDirectory};
+
+use catcopy_core::{PayloadId, PayloadKind, PayloadMetadata};
+
+use rustix::fd::OwnedFd;
+use rustix::fs::{
+    AtFlags, CWD, FlockOperation, Mode, OFlags, flock, linkat, openat, renameat, unlinkat,
+};
+
+use std::io::{self, Read};
+use std::os::fd::AsRawFd;
+
+const PREFIX: &str = ".selection-";
+const STAGING: &str = ".selection-staging";
+
+fn selection_entry(name: &str) -> io::Result<String> {
+    if name.is_empty()
+        || name.len() > 128
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        || matches!(name, "." | "..")
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid selection name",
+        ));
+    }
+
+    // Separate actual selection names from the internal
+    // fixed staging entry and ordinary publication IDs.
+    Ok(format!("{PREFIX}name-{name}"))
+}
+
+fn unlink_optional(directory: &StoreDirectory, name: &str) -> io::Result<()> {
+    match unlinkat(directory, name, AtFlags::empty()) {
+        Ok(()) => Ok(()),
+        Err(rustix::io::Errno::NOENT) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+impl StoreDirectory {
+    /// Open an independent directory descriptor and lock it.
+    ///
+    /// Independent open descriptions provide serialization
+    /// between threads as well as separate processes.
+    fn selection_lock(&self) -> io::Result<OwnedFd> {
+        let descriptor = openat(
+            self,
+            ".",
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+
+        flock(&descriptor, FlockOperation::LockExclusive)?;
+
+        Ok(descriptor)
+    }
+
+    /// Replace a named selection atomically.
+    ///
+    /// Transfer and integrity calculation occur before
+    /// acquiring the short-lived replacement lock.
+    ///
+    /// Existing readers retain their original inode.
+    pub fn copy_selection(
+        &self,
+        name: &str,
+        source: impl Read,
+        kind: PayloadKind,
+    ) -> io::Result<PayloadMetadata> {
+        let entry = selection_entry(name)?;
+
+        let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
+
+        let (file, metadata) = self.stage_payload(source, kind, id, None)?;
+
+        let _lock = self.selection_lock()?;
+
+        // Recover the single bounded namespace entry
+        // if a previous publisher died during replacement.
+        unlink_optional(self, STAGING)?;
+
+        let descriptor_path = format!("/proc/self/fd/{}", file.as_raw_fd());
+
+        linkat(
+            CWD,
+            descriptor_path.as_str(),
+            self,
+            STAGING,
+            AtFlags::SYMLINK_FOLLOW,
+        )?;
+
+        if let Err(error) = renameat(self, STAGING, self, entry.as_str()) {
+            let _ = unlink_optional(self, STAGING);
+
+            return Err(error.into());
+        }
+
+        Ok(metadata)
+    }
+
+    /// Open the current selection without locking readers.
+    ///
+    /// Atomic replacement ensures readers obtain either
+    /// the complete previous or complete new payload.
+    pub fn open_selection(&self, name: &str) -> io::Result<PayloadReader> {
+        let entry = selection_entry(name)?;
+
+        self.open_entry(&entry, None)
+    }
+
+    /// Release a named selection.
+    ///
+    /// Clearing an absent selection is successful.
+    /// Existing readers remain usable.
+    pub fn clear_selection(&self, name: &str) -> io::Result<()> {
+        let entry = selection_entry(name)?;
+
+        let _lock = self.selection_lock()?;
+
+        unlink_optional(self, STAGING)?;
+
+        unlink_optional(self, entry.as_str())
+    }
+}
