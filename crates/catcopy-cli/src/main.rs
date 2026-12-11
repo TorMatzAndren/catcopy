@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod clipboard;
 mod terminal;
 
 use catcopy_core::{ContentDigest, ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata};
@@ -16,6 +17,16 @@ CatCopy native data exchange
 Usage:
   catcopy-native --version
   catcopy-native --help
+
+  catcopy-native --copy [--selection NAME] [--store DIRECTORY]
+  catcopy-native --paste [--selection NAME] [--store DIRECTORY]
+  catcopy-native --clear [--selection NAME] [--store DIRECTORY]
+
+Native clipboard options may appear in any order.
+CATCOPY_STORE supplies the store when --store is omitted.
+Copy reads stdin; paste emits original bytes.
+Copy and clear are silent on success.
+
   catcopy-native --stdout [FILE ...]
   catcopy-native --stdout --text [FILE ...]
   catcopy-native --text --stdout [FILE ...]
@@ -119,6 +130,10 @@ fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> 
 
 fn run() -> io::Result<()> {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+
+    if arguments.first().is_some_and(clipboard::recognizes) {
+        return clipboard::run(&arguments);
+    }
 
     match arguments.as_slice() {
         [first, second, files @ ..]
