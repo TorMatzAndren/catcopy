@@ -23,6 +23,7 @@ version = "1.0.0-alpha.1"
 dependencies = [
  "catcopy-core",
  "catcopy-store",
+ "rustix",
 ]
 
 [[package]]

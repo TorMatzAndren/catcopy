@@ -4,6 +4,7 @@
 //! process completion. Failed output is never committed
 //! to the selection namespace.
 
+use crate::process_lifecycle::ProcessOwnership;
 use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
@@ -78,13 +79,17 @@ pub fn run(
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing command to capture"))?;
 
-    let mut child = match Command::new(program)
+    let mut command = Command::new(program);
+
+    command
         .args(arguments)
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-    {
+        .stderr(Stdio::inherit());
+
+    let ownership = ProcessOwnership::configure(&mut command);
+
+    let mut child = match command.spawn() {
         Ok(child) => child,
 
         Err(error) => {
@@ -112,8 +117,11 @@ pub fn run(
         Err(error) => {
             // Storage or transfer failure. Close the
             // output reader before terminating the child.
-            let _ = child.kill();
-            let _ = child.wait();
+            if let Err(cleanup_error) = ownership.abort(&mut child) {
+                return Err(io::Error::other(format!(
+                    "{error}; process cleanup failed: {cleanup_error}"
+                )));
+            }
 
             Err(error)
         }

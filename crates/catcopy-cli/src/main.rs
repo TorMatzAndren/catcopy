@@ -3,6 +3,7 @@
 mod clipboard;
 mod command_capture;
 mod inspect_selection;
+mod process_lifecycle;
 mod terminal;
 mod watch;
 

@@ -52,3 +52,32 @@ installed and unchanged.
 
 Implicit legacy command capture syntax and automatic
 graphical interoperability remain separate milestones.
+
+## Native headless process ownership
+
+Headless invocations launch captured commands in an
+independent process group without creating a new session.
+
+Ordinary descendants inherit that group.
+
+On capture or storage failure, the native CLI terminates
+the owned process group when the direct child is still
+unreaped, then terminates and reaps the direct child.
+
+Immediate SIGKILL is used for this failed-capture path.
+Graceful external cancellation is a separate lifecycle
+operation and remains to be implemented.
+
+The caller's inherited process group is never signaled
+by this cleanup path.
+
+Interactive invocations retain their inherited group
+until native terminal foreground transfer is implemented.
+
+This milestone does not yet handle external signals
+received by CatCopy, descendants escaping the owned
+group, or group cleanup after the direct child has
+already been reaped.
+
+A terminated descendant may temporarily remain a zombie
+until its responsible parent or system reaper collects it.
