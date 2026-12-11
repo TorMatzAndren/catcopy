@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
 mod batch_cli;
+mod batch_command;
 mod clipboard;
 mod command_capture;
 mod inspect_selection;

@@ -62,3 +62,59 @@ committed report bytes on stdout.
 
 Production CatCopy and its existing batch files remain
 unchanged.
+
+## Raw native command reports
+
+    catcopy-native --batch NAME --raw -- COMMAND [ARG ...]
+
+Batch commands and ordinary clipboard command capture
+share one native command supervision function.
+
+Process-group ownership, cancellation, graceful
+termination, pidfd waits and terminal foreground
+restoration are not independently reimplemented.
+
+Batch stdout and stderr share one kernel pipe.
+Observable write order is preserved within the kernel's
+pipe semantics. Application buffering and concurrent
+writes can still affect that order.
+
+The command inherits stdin and receives the legacy
+TERM=dumb, NO_COLOR=1 and COLUMNS=100000 environment.
+
+Combined output is streamed into private anonymous
+storage. A complete report is prepared after command
+completion, then appended to the incremental batch.
+
+A completed unsuccessful command is recorded with its
+actual exit status. Empty output also produces a record.
+
+External cancellation does not append partial reports.
+
+The command exit status is propagated after successful
+report append.
+
+No batch mutation lock is held during command execution.
+
+Raw output preserves exact bytes.
+
+Argument presentation currently uses provisional
+shell-style single quoting, not exact Bash printf %q
+compatibility.
+
+This initial implementation retains two anonymous
+preparation files. A future framing integration can
+reduce preparation transfers without changing the
+incremental storage transaction.
+
+Command launch failures currently retain the shared
+supervisor's direct exit behavior and do not produce
+a batch record. This differs from legacy batch behavior
+and requires correction before compatibility acceptance.
+
+Automatic clipboard export, terminal normalization,
+legacy path export and flexible global option ordering
+remain pending.
+
+Actual interactive batch PTY qualification remains
+separate from the existing shared-supervisor tests.

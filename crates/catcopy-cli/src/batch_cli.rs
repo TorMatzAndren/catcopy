@@ -20,11 +20,12 @@ enum Operation {
     Append,
     Show,
     Clear,
+    RawCommand(Vec<OsString>),
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
-    let [flag, name, operation] = arguments else {
-        return Err(invalid("Expected --batch NAME --append|--show|--clear"));
+    let [flag, name, rest @ ..] = arguments else {
+        return Err(invalid("Expected --batch NAME OPERATION"));
     };
 
     if flag != "--batch" {
@@ -37,13 +38,20 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     BatchStore::validate_name(name)?;
 
-    let operation = match operation.to_str() {
-        Some("--append") => Operation::Append,
-        Some("--show") => Operation::Show,
-        Some("--clear") => Operation::Clear,
-        _ => {
-            return Err(invalid("Invalid batch operation"));
+    let operation = match rest {
+        [operation] if operation == "--append" => Operation::Append,
+
+        [operation] if operation == "--show" => Operation::Show,
+
+        [operation] if operation == "--clear" => Operation::Clear,
+
+        [raw, separator, command @ ..]
+            if raw == "--raw" && separator == "--" && !command.is_empty() =>
+        {
+            Operation::RawCommand(command.to_vec())
         }
+
+        _ => return Err(invalid("Invalid batch operation")),
     };
 
     let store = match std::env::var_os("CATCOPY_STORE") {
@@ -55,19 +63,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let batches = BatchStore::open(&store)?;
 
     match operation {
+        Operation::RawCommand(arguments) => {
+            crate::batch_command::run(&store, &batches, name, &arguments)
+        }
+
         Operation::Append => {
             // Anonymous input preparation. Failed or
             // interrupted input cannot become a report.
-            let descriptor = openat(
-                &store,
-                ".",
-                OFlags::RDWR | OFlags::TMPFILE | OFlags::CLOEXEC,
-                Mode::from_bits_truncate(0o600),
-            )?;
-
-            fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
-
-            let mut prepared = File::from(descriptor);
+            let mut prepared = prepare_report(&store)?;
 
             {
                 let mut stdin = io::stdin().lock();
@@ -94,4 +97,19 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
         Operation::Clear => batches.clear(name),
     }
+}
+
+/// Private anonymous preparation file shared by batch
+/// input and command-report capture.
+pub(crate) fn prepare_report(store: &StoreDirectory) -> io::Result<File> {
+    let descriptor = openat(
+        store,
+        ".",
+        OFlags::RDWR | OFlags::TMPFILE | OFlags::CLOEXEC,
+        Mode::from_bits_truncate(0o600),
+    )?;
+
+    fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
+
+    Ok(File::from(descriptor))
 }

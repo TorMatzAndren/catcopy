@@ -17,7 +17,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 
-fn exit_code(status: ExitStatus) -> i32 {
+pub(crate) fn exit_code(status: ExitStatus) -> i32 {
     status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(1))
@@ -80,7 +80,7 @@ impl Read for CommandOutput<'_> {
     }
 }
 
-fn wait_child(
+pub(crate) fn wait_child(
     child: &mut Child,
     cancellation: Option<&Cancellation>,
     pidfd: Option<&OwnedFd>,
@@ -114,8 +114,6 @@ pub fn run(
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing command to capture"))?;
 
-    let mut terminal = TerminalOwnership::discover()?;
-
     let mut command = Command::new(program);
 
     command
@@ -123,6 +121,40 @@ pub fn run(
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
+
+    let code = supervise(command, |child, cancellation, pidfd, reaped| {
+        capture(
+            store,
+            selection,
+            child,
+            media_type,
+            cancellation,
+            pidfd,
+            reaped,
+        )
+    })?;
+
+    if code != 0 {
+        std::process::exit(code);
+    }
+
+    Ok(())
+}
+
+/// Shared standalone command supervision.
+///
+/// Capture policies supply their output consumer.
+/// Process ownership and cleanup remain centralized.
+pub(crate) fn supervise(
+    mut command: Command,
+    consumer: impl FnOnce(
+        &mut Child,
+        Option<&Cancellation>,
+        Option<&OwnedFd>,
+        &mut bool,
+    ) -> io::Result<i32>,
+) -> io::Result<i32> {
+    let mut terminal = TerminalOwnership::discover()?;
 
     let ownership = ProcessOwnership::configure(&mut command);
 
@@ -152,6 +184,10 @@ pub fn run(
         }
     };
 
+    // Command may retain copies of configured stdio
+    // descriptors. Release them before consuming output.
+    drop(command);
+
     if let Some(terminal) = &mut terminal
         && let Err(error) = terminal.transfer(&child)
     {
@@ -174,11 +210,8 @@ pub fn run(
             None
         };
 
-        capture(
-            store,
-            selection,
+        consumer(
             &mut child,
-            media_type,
             cancellation.as_ref(),
             pidfd.as_ref(),
             &mut reaped,
@@ -207,11 +240,7 @@ pub fn run(
     }
 
     match result {
-        Ok(0) => Ok(()),
-
-        Ok(code) => {
-            std::process::exit(code);
-        }
+        Ok(code) => Ok(code),
 
         Err(error) => {
             // Storage or transfer failure. Close the
