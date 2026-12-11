@@ -12,6 +12,7 @@ mod file_capture;
 mod file_source;
 mod inspect_selection;
 mod process_lifecycle;
+mod remote;
 mod terminal_normalize;
 mod terminal_ownership;
 // The only low-level signal syscall boundary.
@@ -82,6 +83,13 @@ Default: /run/user/UID/catcopy, or /tmp/catcopy-native-UID
 when the canonical user runtime directory is absent.
 Copy reads stdin; paste emits original bytes.
 Copy and clear are silent on success.
+
+  catcopy-native --send-clipboard HOST
+  catcopy-native --receive-clipboard SIZE
+
+Remote clipboard transport uses optional OpenSSH.
+The receiver validates the declared byte count
+before publishing the payload.
 
   catcopy-native --classify-files FILE [FILE ...]
   catcopy-native --file-uris FILE [FILE ...]
@@ -204,6 +212,18 @@ fn run() -> io::Result<()> {
         && let Some(operation @ ("--classify-files" | "--file-uris")) = first.to_str()
     {
         return file_source::run(operation, operands);
+    }
+
+    match arguments.as_slice() {
+        [operation, host] if operation == "--send-clipboard" => {
+            return remote::send_stdin(host);
+        }
+
+        [operation, size] if operation == "--receive-clipboard" => {
+            return remote::receive(size);
+        }
+
+        _ => {}
     }
 
     if batch_cli::recognizes(&arguments) {

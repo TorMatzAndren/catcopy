@@ -365,3 +365,64 @@ on X11, Wayland, external clipboard utilities
 or resident services.
 
 Production CatCopy remains unchanged.
+
+## CC1-07D.1: Explicit native SSH transport
+
+    catcopy-native --send-clipboard HOST
+    catcopy-native --receive-clipboard SIZE
+
+The optional SSH transport uses the existing OpenSSH
+client and its authentication and host verification.
+
+No independent SSH implementation, listener or
+resident transport service is introduced.
+
+The sender prepares the complete payload anonymously
+before opening the SSH connection.
+
+The SSH host is passed as a literal argument and
+validated before input preparation.
+
+The remote command contains a fixed receiver operation
+and a decimal payload length.
+
+The receiver stages the complete payload anonymously
+and rejects both incomplete and excess input before
+native clipboard publication.
+
+Successful transfer replaces only the destination
+user clipboard. Local clipboard state is unchanged.
+
+Payload bytes, including empty and binary payloads,
+are preserved.
+
+The initial transport publishes untyped bytes.
+Typed representation transport and actual file
+artifact exchange are separate concerns.
+
+SSH protects the authenticated communication channel.
+The declared length detects incomplete transfer.
+This protocol does not independently verify SHA-256.
+
+SSH transport failure after remote publication may
+leave the sender uncertain about the result.
+
+No automatic retry or exactly-once delivery guarantee
+is introduced.
+
+SSH process ownership reuses the existing native
+command supervisor.
+
+Initial acceptance uses an isolated SSH test double
+and the actual native receiver. It qualifies argument
+construction, payload handling and receiver publication,
+not real network authentication or SSH interoperability.
+
+Real SSH qualification and compatibility --to dispatch
+remain outstanding.
+
+The remote native executable must be installed and
+accessible through the remote account's command path.
+
+The local native clipboard engine does not require SSH
+unless remote delivery is explicitly requested.
