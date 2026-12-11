@@ -5,9 +5,26 @@
 
 use crate::{BundleReader, PayloadReader, StoreDirectory, selection::selection_entry};
 
-use catcopy_core::MediaType;
+use catcopy_core::{ContentIntegrity, MediaType, PayloadId};
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
+
+/// Metadata for one representation.
+///
+/// Integrity describes the stored payload declaration.
+/// Inspection does not freshly verify payload bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepresentationMetadata {
+    pub media_type: String,
+    pub integrity: ContentIntegrity,
+}
+
+/// Metadata from one retained selection snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionMetadata {
+    pub id: PayloadId,
+    pub representations: Vec<RepresentationMetadata>,
+}
 
 pub enum SelectionSnapshot {
     Single(PayloadReader),
@@ -53,6 +70,32 @@ impl StoreDirectory {
 }
 
 impl SelectionSnapshot {
+    /// Inspect metadata without reading payload bytes.
+    pub fn metadata(&self) -> SelectionMetadata {
+        match self {
+            Self::Single(reader) => SelectionMetadata {
+                id: reader.metadata().id,
+                representations: vec![RepresentationMetadata {
+                    media_type: reader.effective_media_type().to_owned(),
+                    integrity: reader.metadata().integrity,
+                }],
+            },
+
+            Self::Bundle(reader) => SelectionMetadata {
+                id: reader.index().id,
+                representations: reader
+                    .index()
+                    .entries()
+                    .iter()
+                    .map(|entry| RepresentationMetadata {
+                        media_type: entry.representation.media_type.as_str().to_owned(),
+                        integrity: entry.representation.integrity,
+                    })
+                    .collect(),
+            },
+        }
+    }
+
     pub fn media_types(&self) -> Vec<&str> {
         match self {
             Self::Single(reader) => {

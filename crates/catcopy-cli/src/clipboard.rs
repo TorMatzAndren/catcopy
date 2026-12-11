@@ -15,6 +15,7 @@ enum Operation {
     Clear,
     Types,
     Watch,
+    Inspect,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -30,6 +31,7 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--clear"
                 | "--types"
                 | "--watch"
+                | "--inspect"
                 | "--mime"
                 | "--representation"
                 | "--selection"
@@ -50,7 +52,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     while let Some(argument) = arguments.next() {
         match argument.to_str() {
-            Some("--copy" | "--paste" | "--clear" | "--types" | "--watch") => {
+            Some("--copy" | "--paste" | "--clear" | "--types" | "--watch" | "--inspect") => {
                 if operation.is_some() {
                     return Err(invalid("Specify exactly one clipboard operation"));
                 }
@@ -60,6 +62,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     Some("--paste") => Operation::Paste,
                     Some("--types") => Operation::Types,
                     Some("--watch") => Operation::Watch,
+                    Some("--inspect") => Operation::Inspect,
                     _ => Operation::Clear,
                 });
             }
@@ -129,7 +132,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     if media_type.is_some()
         && matches!(
             operation,
-            Operation::Clear | Operation::Types | Operation::Watch
+            Operation::Clear | Operation::Types | Operation::Watch | Operation::Inspect
         )
     {
         return Err(invalid("MIME selection requires copy or paste"));
@@ -208,6 +211,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
             output.flush()
         }
+
+        Operation::Inspect => crate::inspect_selection::run(&store, selection),
 
         Operation::Watch => crate::watch::run(&store, selection),
 

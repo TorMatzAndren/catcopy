@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod clipboard;
+mod inspect_selection;
 mod terminal;
 mod watch;
 
@@ -24,6 +25,10 @@ Usage:
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
   catcopy-native --types [--selection NAME] [--store DIRECTORY]
   catcopy-native --watch [--selection NAME] [--store DIRECTORY]
+  catcopy-native --inspect [--selection NAME] [--store DIRECTORY]
+
+Inspect emits structured JSON selection metadata.
+Stored digests are not freshly verified by inspection.
 
 Watch emits ready, changed, cleared, resync or invalidated.
 Notifications describe state changes, not payload contents.

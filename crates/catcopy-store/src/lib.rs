@@ -31,7 +31,7 @@ pub use bundle_selection::BundleReader;
 
 mod selection_snapshot;
 
-pub use selection_snapshot::SelectionSnapshot;
+pub use selection_snapshot::{RepresentationMetadata, SelectionMetadata, SelectionSnapshot};
 
 mod selection_events;
 
