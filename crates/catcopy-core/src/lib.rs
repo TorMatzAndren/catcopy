@@ -205,3 +205,7 @@ mod tests {
         );
     }
 }
+
+mod media_type;
+
+pub use media_type::{MAX_MEDIA_TYPE_LENGTH, MediaType};
