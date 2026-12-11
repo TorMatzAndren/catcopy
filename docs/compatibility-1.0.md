@@ -426,3 +426,60 @@ accessible through the remote account's command path.
 
 The local native clipboard engine does not require SSH
 unless remote delivery is explicitly requested.
+
+## CC1-07D.2: Real cross-architecture SSH qualification
+
+CatCopy was cross-compiled on TMW for
+aarch64-unknown-linux-gnu using the retained Rust
+toolchain and GNU ARM64 cross-compiler.
+
+Both architectures use the same source revision
+and locked dependencies.
+
+The ARM64 executable passed an emulated smoke test
+before physical-device qualification.
+
+Real authenticated OpenSSH transport was qualified
+from x86-64 TMW to ARM64 JarriPi5 over Tailscale.
+
+Strict host key verification remained enabled.
+
+Qualification used the existing administrative
+identity rather than the specialized publisher
+account.
+
+The remote executable identity was verified with
+SHA-256 before execution.
+
+Exact 16 MiB binary delivery was verified by byte
+comparison and independent SHA-256 measurement.
+
+Local clipboard identity remained unchanged.
+
+Incomplete and excessive remote input was rejected
+without replacing the existing remote publication.
+
+Empty payload delivery was qualified.
+
+Both clipboard namespaces were isolated from
+normal user selections.
+
+A temporary test adapter redirected the fixed remote
+operation to the isolated executable and storage.
+The underlying authentication and network transport
+used real OpenSSH.
+
+The temporary remote executable and both test
+selection stores were released.
+
+No compiler, package, persistent service or
+configuration change was introduced on JarriPi5.
+
+Production executable discovery remains a subsequent
+deployment requirement.
+
+Engineering SSH invocations not carrying payloads
+explicitly isolate stdin with -n to prevent consumption
+of the surrounding execution heredoc.
+
+No runtime source changes were required.
