@@ -1,0 +1,117 @@
+# Incremental native batch transactions
+
+Status: Proposed implementation contract.
+
+## Objective
+
+Eliminate repeated copying of committed report bytes
+without weakening the accepted batch semantics.
+
+Appending a record should require work proportional to
+the new record size, independent of accumulated report
+size, excluding filesystem and metadata overhead.
+
+## Invariants
+
+1. Only committed report bytes are visible to readers.
+2. Appending must never modify previously committed bytes.
+3. Readers retain their original committed length.
+4. Readers retain the corresponding data-file identity.
+5. Clearing must not invalidate previously opened readers.
+6. Failed append must preserve the preceding report.
+7. An interrupted writer may leave an uncommitted tail.
+8. The next writer must recover that tail before appending.
+9. Corrupt metadata must fail closed, not expose raw tails.
+10. Batch traffic remains independent of user clipboard,
+    clipboard history and artifact publication traffic.
+
+## Proposed representation
+
+Each batch has an append-only data generation and an
+atomically replaced commit record.
+
+A commit record identifies the exact data generation
+and its committed length.
+
+A stable namespace mutation lock coordinates opening
+consistent snapshots, appending and clearing.
+
+Readers acquire a consistent data descriptor and
+committed length under the lock, then release the lock.
+
+The retained reader must enforce its committed length
+and must not expose later appended bytes.
+
+A clear operation retires the current generation.
+Existing reader descriptors retain the previous data.
+
+A subsequent append creates a distinct generation.
+
+## Transaction
+
+Acquire the batch mutation lock.
+
+Read and validate the current commit record.
+
+Open and validate the corresponding data generation.
+
+Reject a data file shorter than the committed length.
+
+Truncate any uncommitted trailing bytes.
+
+Append the prepared report.
+
+Synchronize the data file.
+
+Prepare and synchronize the replacement commit record.
+
+Atomically publish the new commit record.
+
+Release the mutation lock.
+
+Atomic commit-record publication is the visibility
+linearization point.
+
+If preparation fails before that point, the previous
+commit record remains authoritative.
+
+## Qualification
+
+Retain all existing batch regression contracts.
+
+Additional acceptance must cover:
+
+- Reader opened before append retains its old length.
+- Reader opened before clear retains its old generation.
+- Clear followed by append creates independent data.
+- Failed source leaves previous committed bytes intact.
+- Actual process termination during append.
+- Recovery of uncommitted trailing bytes.
+- Corrupt or inconsistent commit metadata rejected.
+- Concurrent append and snapshot consistency.
+- Private ownership, modes and descriptor validation.
+- No clipboard notification from batch transactions.
+- Bounded recovery of abandoned staging objects.
+- Equivalent release-mode performance measurements.
+
+## Boundaries
+
+No arbitrary report size limit.
+
+No resident service or periodic recovery scanner.
+
+No full-report buffering.
+
+No new dependency package without demonstrated need.
+
+No graphical environment dependencies.
+
+No automatic modification of production batch files.
+
+Process-interruption consistency is distinct from
+power-loss durability. The latter must not be claimed
+without separate synchronization and fault qualification.
+
+Legacy --path must not expose a mutable internal data
+file containing potentially uncommitted bytes.
+Its compatibility semantics require explicit treatment.
