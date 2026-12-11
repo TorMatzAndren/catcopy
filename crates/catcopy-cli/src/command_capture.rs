@@ -8,8 +8,11 @@ use crate::process_lifecycle::ProcessOwnership;
 use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
+use crate::cancellation::Cancellation;
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::ffi::OsString;
 use std::io::{self, Read};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 
@@ -26,12 +29,19 @@ struct CommandOutput<'a> {
     stdout: ChildStdout,
     first_byte: Option<u8>,
     status: Option<ExitStatus>,
+    cancellation: Option<&'a Cancellation>,
+    pidfd: Option<&'a OwnedFd>,
+    reaped: &'a mut bool,
 }
 
 impl Read for CommandOutput<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if buffer.is_empty() {
             return Ok(0);
+        }
+
+        if let Some(cancellation) = self.cancellation {
+            cancellation.check()?;
         }
 
         if let Some(byte) = self.first_byte.take() {
@@ -47,13 +57,17 @@ impl Read for CommandOutput<'_> {
             };
         }
 
+        if let Some(cancellation) = self.cancellation {
+            cancellation.wait_readable(self.stdout.as_raw_fd())?;
+        }
+
         let count = self.stdout.read(buffer)?;
 
         if count != 0 {
             return Ok(count);
         }
 
-        let status = self.child.wait()?;
+        let status = wait_child(self.child, self.cancellation, self.pidfd, self.reaped)?;
 
         self.status = Some(status);
 
@@ -63,6 +77,26 @@ impl Read for CommandOutput<'_> {
             Err(io::Error::other("Captured command failed"))
         }
     }
+}
+
+fn wait_child(
+    child: &mut Child,
+    cancellation: Option<&Cancellation>,
+    pidfd: Option<&OwnedFd>,
+    reaped: &mut bool,
+) -> io::Result<ExitStatus> {
+    if let (Some(cancellation), Some(pidfd)) = (cancellation, pidfd) {
+        cancellation.wait_readable(pidfd.as_raw_fd())?;
+    }
+
+    let status = child.wait()?;
+    *reaped = true;
+
+    if let Some(cancellation) = cancellation {
+        cancellation.check()?;
+    }
+
+    Ok(status)
 }
 
 /// Execute a command without invoking an implicit shell.
@@ -89,6 +123,16 @@ pub fn run(
 
     let ownership = ProcessOwnership::configure(&mut command);
 
+    let cancellation = if ownership == ProcessOwnership::IndependentGroup {
+        Some(Cancellation::install()?)
+    } else {
+        None
+    };
+
+    if let Some(cancellation) = &cancellation {
+        cancellation.check()?;
+    }
+
     let mut child = match command.spawn() {
         Ok(child) => child,
 
@@ -105,7 +149,38 @@ pub fn run(
         }
     };
 
-    let result = capture(store, selection, &mut child, media_type);
+    let mut reaped = false;
+
+    let result = (|| {
+        let pidfd = if cancellation.is_some() {
+            let raw = i32::try_from(child.id()).map_err(io::Error::other)?;
+
+            let pid =
+                Pid::from_raw(raw).ok_or_else(|| io::Error::other("Invalid child identity"))?;
+
+            Some(pidfd_open(pid, PidfdFlags::empty())?)
+        } else {
+            None
+        };
+
+        capture(
+            store,
+            selection,
+            &mut child,
+            media_type,
+            cancellation.as_ref(),
+            pidfd.as_ref(),
+            &mut reaped,
+        )
+    })();
+
+    if let Some(signal) = cancellation.as_ref().and_then(Cancellation::signal) {
+        if !reaped {
+            ownership.abort_unreaped(&mut child)?;
+        }
+
+        std::process::exit(128 + signal);
+    }
 
     match result {
         Ok(0) => Ok(()),
@@ -133,6 +208,9 @@ fn capture(
     selection: &str,
     child: &mut Child,
     media_type: Option<&MediaType>,
+    cancellation: Option<&Cancellation>,
+    pidfd: Option<&OwnedFd>,
+    reaped: &mut bool,
 ) -> io::Result<i32> {
     let mut stdout = child
         .stdout
@@ -144,6 +222,10 @@ fn capture(
     let mut first = [0_u8; 1];
 
     let count = loop {
+        if let Some(cancellation) = cancellation {
+            cancellation.wait_readable(stdout.as_raw_fd())?;
+        }
+
         match stdout.read(&mut first) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 continue;
@@ -154,7 +236,7 @@ fn capture(
     };
 
     if count == 0 {
-        return Ok(exit_code(child.wait()?));
+        return Ok(exit_code(wait_child(child, cancellation, pidfd, reaped)?));
     }
 
     let mut output = CommandOutput {
@@ -162,6 +244,9 @@ fn capture(
         stdout,
         first_byte: Some(first[0]),
         status: None,
+        cancellation,
+        pidfd,
+        reaped,
     };
 
     let publication = match media_type {

@@ -81,3 +81,54 @@ already been reaped.
 
 A terminated descendant may temporarily remain a zombie
 until its responsible parent or system reaper collects it.
+
+## Headless external cancellation
+
+Headless command capture installs process-local handlers
+for SIGHUP, SIGINT and SIGTERM.
+
+The handler records the first cancellation signal and
+wakes a blocking descriptor wait. Cleanup is performed
+by ordinary Rust control flow, not by the signal handler.
+
+Stdout readiness and cancellation are observed through
+blocking kernel waits. After stdout closes, a pidfd
+provides interruptible child-completion observation.
+
+No periodic execution polling or additional supervisor
+thread is introduced.
+
+Cancellation terminates the owned process group before
+reaping its direct child, provided that child has not
+already been reaped.
+
+Cancellation returns 128 plus the recorded signal.
+
+Immediate SIGKILL is the current cancellation policy.
+Graceful escalation and interactive terminal handoff
+remain separate milestones.
+
+The isolated cancellation module contains the necessary
+low-level libc signal boundary. Unsafe code remains
+denied elsewhere in the CLI and forbidden in the native
+storage and core crates.
+
+## Cancellation limitations
+
+Cancellation does not guarantee rollback of a publication
+which has already committed or is committing concurrently.
+
+Blocking filesystem operations are not interrupted by
+the stdout readiness mechanism.
+
+Descendants escaping the owned process group are outside
+this cancellation guarantee.
+
+SIGKILL directed at CatCopy itself cannot be intercepted.
+
+This implementation requires Linux pidfd support for
+headless captured commands.
+
+The standalone CLI installs its signal handlers for
+the lifetime of the invocation; this is not a reusable
+process-global signal manager for embedded libraries.

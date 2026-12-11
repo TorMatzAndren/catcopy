@@ -54,6 +54,14 @@ impl ProcessOwnership {
             return Ok(());
         }
 
+        self.abort_unreaped(child)
+    }
+
+    /// Terminate an owned group before reaping its leader.
+    ///
+    /// The caller must establish that the direct child has
+    /// not previously been reaped.
+    pub fn abort_unreaped(self, child: &mut Child) -> io::Result<()> {
         if self == Self::IndependentGroup {
             let raw = i32::try_from(child.id()).map_err(io::Error::other)?;
 

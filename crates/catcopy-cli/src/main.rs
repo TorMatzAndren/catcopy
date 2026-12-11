@@ -1,9 +1,12 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod clipboard;
 mod command_capture;
 mod inspect_selection;
 mod process_lifecycle;
+// The only low-level signal syscall boundary.
+#[allow(unsafe_code)]
+mod cancellation;
 mod terminal;
 mod watch;
 

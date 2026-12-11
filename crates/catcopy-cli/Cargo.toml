@@ -13,3 +13,4 @@ path = "src/main.rs"
 catcopy-core = { path = "../catcopy-core" }
 catcopy-store = { path = "../catcopy-store" }
 rustix = { version = "=1.1.5", features = ["process", "fs"] }
+libc = "=0.2.191"
