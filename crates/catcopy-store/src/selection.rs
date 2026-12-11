@@ -166,3 +166,55 @@ impl StoreDirectory {
         unlink_optional(self, entry.as_str())
     }
 }
+
+impl StoreDirectory {
+    /// Atomically claim and remove a current selection.
+    ///
+    /// Identity and representation constraints are checked
+    /// before removing the selection namespace entry.
+    ///
+    /// Only one competing consuming reader can claim a
+    /// particular publication through this interface.
+    ///
+    /// The returned snapshot retains its original inode.
+    /// No selection lock is held during subsequent streaming.
+    ///
+    /// Consumption occurs before output delivery. A later
+    /// destination failure does not restore the selection.
+    pub fn take_selection(
+        &self,
+        name: &str,
+        expected_id: Option<PayloadId>,
+        requested: Option<&MediaType>,
+    ) -> io::Result<crate::SelectionSnapshot> {
+        let entry = selection_entry(name)?;
+
+        let _lock = self.selection_lock()?;
+
+        let snapshot = self.open_selection_snapshot(name)?;
+
+        let snapshot = match expected_id {
+            Some(id) => snapshot.require_id(id)?,
+            None => snapshot,
+        };
+
+        if let Some(requested) = requested
+            && !snapshot.media_types().contains(&requested.as_str())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Requested MIME representation is unavailable",
+            ));
+        }
+
+        // Reclaim any abandoned bounded staging entry.
+        unlink_optional(self, STAGING)?;
+
+        // This is the consumption linearization point.
+        // Unlike idempotent clear, a missing entry is
+        // not reported as successful consumption.
+        unlinkat(self, entry.as_str(), AtFlags::empty())?;
+
+        Ok(snapshot)
+    }
+}

@@ -34,6 +34,7 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--inspect"
                 | "--mime"
                 | "--representation"
+                | "--once"
                 | "--id"
                 | "--selection"
                 | "--store"
@@ -43,6 +44,7 @@ pub fn recognizes(argument: &OsString) -> bool {
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut operation = None;
+    let mut consume = false;
     let mut expected_id: Option<PayloadId> = None;
     let mut selection = None;
     let mut directory = None;
@@ -67,6 +69,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     Some("--inspect") => Operation::Inspect,
                     _ => Operation::Clear,
                 });
+            }
+
+            Some("--once") => {
+                if consume {
+                    return Err(invalid("Duplicate one-time retrieval option"));
+                }
+
+                consume = true;
             }
 
             Some("--id") => {
@@ -167,6 +177,10 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         return Err(invalid("Publication identity requires paste"));
     }
 
+    if consume && !matches!(operation, Operation::Paste) {
+        return Err(invalid("One-time retrieval requires paste"));
+    }
+
     let selection = selection.unwrap_or("clipboard");
 
     let directory = directory.or_else(|| std::env::var_os("CATCOPY_STORE").map(PathBuf::from));
@@ -214,11 +228,15 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         }
 
         Operation::Paste => {
-            let snapshot = store.open_selection_snapshot(selection)?;
+            let snapshot = if consume {
+                store.take_selection(selection, expected_id, media_type.as_ref())?
+            } else {
+                let snapshot = store.open_selection_snapshot(selection)?;
 
-            let snapshot = match expected_id {
-                Some(id) => snapshot.require_id(id)?,
-                None => snapshot,
+                match expected_id {
+                    Some(id) => snapshot.require_id(id)?,
+                    None => snapshot,
+                }
             };
 
             let mut output = io::stdout().lock();

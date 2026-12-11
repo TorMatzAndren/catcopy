@@ -35,6 +35,12 @@ Stored digests are not freshly verified by inspection.
 Conditional paste retrieves only the requested publication.
 A stale publication identity is rejected before payload output.
 
+  catcopy-native --paste --once [--id ID] [--mime TYPE] [--selection NAME] [--store DIRECTORY]
+
+One-time paste atomically claims and removes a selection.
+Invalid identity or MIME constraints preserve the selection.
+Consumption precedes output; failed delivery does not restore it.
+
 Watch emits ready, changed, cleared, resync or invalidated.
 Notifications describe state changes, not payload contents.
 Watch runs until terminated or its directory is invalidated.
