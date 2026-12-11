@@ -122,7 +122,7 @@ pub fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
 
-    let code = supervise(command, |child, cancellation, pidfd, reaped| {
+    let outcome = supervise(command, |child, cancellation, pidfd, reaped| {
         capture(
             store,
             selection,
@@ -134,11 +134,30 @@ pub fn run(
         )
     })?;
 
+    let code = match outcome {
+        CommandOutcome::Completed(code) => code,
+
+        CommandOutcome::LaunchFailed { code, error } => {
+            eprintln!("catcopy-native: command launch failed: {error}");
+
+            code
+        }
+    };
+
     if code != 0 {
         std::process::exit(code);
     }
 
     Ok(())
+}
+
+/// Distinguish completed commands from launch failures.
+///
+/// Infrastructure failures remain ordinary io::Error
+/// values and must not be presented as command results.
+pub(crate) enum CommandOutcome {
+    Completed(i32),
+    LaunchFailed { code: i32, error: io::Error },
 }
 
 /// Shared standalone command supervision.
@@ -153,7 +172,7 @@ pub(crate) fn supervise(
         Option<&OwnedFd>,
         &mut bool,
     ) -> io::Result<i32>,
-) -> io::Result<i32> {
+) -> io::Result<CommandOutcome> {
     let mut terminal = TerminalOwnership::discover()?;
 
     let ownership = ProcessOwnership::configure(&mut command);
@@ -178,9 +197,7 @@ pub(crate) fn supervise(
                 _ => return Err(error),
             };
 
-            eprintln!("catcopy-native: command launch failed: {error}");
-
-            std::process::exit(code);
+            return Ok(CommandOutcome::LaunchFailed { code, error });
         }
     };
 
@@ -240,7 +257,7 @@ pub(crate) fn supervise(
     }
 
     match result {
-        Ok(code) => Ok(code),
+        Ok(code) => Ok(CommandOutcome::Completed(code)),
 
         Err(error) => {
             // Storage or transfer failure. Close the

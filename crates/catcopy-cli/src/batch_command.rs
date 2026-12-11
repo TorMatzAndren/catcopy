@@ -4,7 +4,7 @@
 //! cancellation reuse the accepted command supervisor.
 
 use crate::batch_cli::prepare_report;
-use crate::command_capture::{exit_code, supervise, wait_child};
+use crate::command_capture::{CommandOutcome, exit_code, supervise, wait_child};
 
 use catcopy_store::{BatchStore, StoreDirectory};
 
@@ -44,7 +44,6 @@ pub fn run(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing batch command"))?;
 
     let mut output = prepare_report(store)?;
-    let mut report = prepare_report(store)?;
 
     // Both child streams share the same kernel pipe.
     // No ordering reconstruction or reader thread.
@@ -61,7 +60,7 @@ pub fn run(
         .stdout(Stdio::from(writer.try_clone()?))
         .stderr(Stdio::from(writer));
 
-    let status = supervise(command, |child, cancellation, pidfd, reaped| {
+    let outcome = supervise(command, |child, cancellation, pidfd, reaped| {
         let mut buffer = [0_u8; 65536];
 
         loop {
@@ -88,8 +87,22 @@ pub fn run(
         Ok(exit_code(status))
     })?;
 
+    let status = match outcome {
+        CommandOutcome::Completed(code) => code,
+
+        CommandOutcome::LaunchFailed { code, error } => {
+            writeln!(output, "catcopy-native: command launch failed: {error}")?;
+
+            code
+        }
+    };
+
     // No batch lock was acquired during execution.
     // Failed commands also produce complete records.
+
+    // Only the small command metadata is buffered.
+    // Captured output remains in anonymous storage.
+    let mut report = Vec::new();
 
     report.write_all(b"===== COMMAND =====\n")?;
 
@@ -104,13 +117,9 @@ pub fn run(
 
     output.seek(SeekFrom::Start(0))?;
 
-    io::copy(&mut output, &mut report)?;
+    let prepared = io::Cursor::new(report).chain(output).chain(&b"\n"[..]);
 
-    report.write_all(b"\n")?;
-
-    report.seek(SeekFrom::Start(0))?;
-
-    batches.append(name, report)?;
+    batches.append(name, prepared)?;
 
     if status != 0 {
         std::process::exit(status);

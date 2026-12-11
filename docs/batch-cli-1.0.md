@@ -118,3 +118,44 @@ remain pending.
 
 Actual interactive batch PTY qualification remains
 separate from the existing shared-supervisor tests.
+
+## Raw command outcome completion
+
+CC1-06B.3B.2A supersedes the earlier launch-failure
+and two-preparation-file limitations.
+
+The shared command supervisor distinguishes completed
+command outcomes from recognized launch failures.
+
+Missing executable and permission-denied launch
+failures retain conventional status 127 and 126.
+
+Ordinary clipboard command capture still reports
+launch errors on stderr without replacing clipboard
+content.
+
+Batch capture instead retains a complete framed
+diagnostic record and propagates the corresponding
+status after successful append.
+
+Other infrastructure errors remain distinct from
+command outcomes.
+
+Batch execution now uses one anonymous captured-output
+file. Only command framing metadata is buffered.
+
+The report header, retained output descriptor and
+trailing newline form a chained streaming reader
+passed directly to the incremental batch engine.
+
+Previously committed report bytes are not recopied.
+
+Command execution still finishes before acquiring
+the batch mutation lock.
+
+Native diagnostic wording need not reproduce the
+legacy Python exception presentation byte-for-byte.
+
+Exact argument presentation, terminal normalization
+and dedicated interactive batch PTY qualification
+remain outstanding.

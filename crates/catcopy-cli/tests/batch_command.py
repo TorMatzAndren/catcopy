@@ -122,6 +122,54 @@ raise SystemExit(37)
 
     print("PASS: Failed command retained with exact status")
 
+    nonexistent = root / "missing-executable"
+
+    result = execute(
+        "launch-failure",
+        str(nonexistent),
+        status=127,
+    )
+
+    assert result.stdout == b""
+
+    missing_report = show("launch-failure")
+
+    assert (
+        b"===== EXIT STATUS =====\n127\n"
+        in missing_report
+    )
+
+    assert (
+        b"command launch failed"
+        in missing_report
+    )
+
+    print("PASS: Missing executable retained as status 127")
+
+    nonexecutable = root / "nonexecutable"
+
+    nonexecutable.write_bytes(b"not executable")
+    nonexecutable.chmod(0o600)
+
+    execute(
+        "launch-failure",
+        str(nonexecutable),
+        status=126,
+    )
+
+    failure_report = show("launch-failure")
+
+    assert failure_report.startswith(
+        missing_report
+    )
+
+    assert (
+        b"===== EXIT STATUS =====\n126\n"
+        in failure_report
+    )
+
+    print("PASS: Permission-denied launch retained as status 126")
+
     execute("empty", "/bin/true")
 
     assert show("empty").endswith(
@@ -297,6 +345,7 @@ for _ in range(256):
 
     for name in (
         "report",
+        "launch-failure",
         "empty",
         "binary",
         "environment",
