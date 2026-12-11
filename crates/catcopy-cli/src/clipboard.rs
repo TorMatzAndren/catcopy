@@ -81,11 +81,12 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     let selection = selection.unwrap_or("clipboard");
 
-    let directory = directory
-        .or_else(|| std::env::var_os("CATCOPY_STORE").map(PathBuf::from))
-        .ok_or_else(|| invalid("Specify --store DIRECTORY or CATCOPY_STORE"))?;
+    let directory = directory.or_else(|| std::env::var_os("CATCOPY_STORE").map(PathBuf::from));
 
-    let store = StoreDirectory::open(directory)?;
+    let store = match directory {
+        Some(directory) => StoreDirectory::open(directory)?,
+        None => StoreDirectory::open_default()?,
+    };
 
     match operation {
         Operation::Copy => {

@@ -49,11 +49,22 @@ with tempfile.TemporaryDirectory(
     store = Path(temporary)
     store.chmod(0o700)
 
-    invoke("--copy", data=b"unconfigured", success=False)
+    invalid_environment = environment.copy()
+
+    invalid_environment["CATCOPY_STORE"] = str(
+        store / "missing"
+    )
+
+    invoke(
+        "--copy",
+        data=b"invalid configuration",
+        success=False,
+        env=invalid_environment,
+    )
 
     assert not list(store.iterdir())
 
-    print("PASS: Explicit store configuration required")
+    print("PASS: Invalid explicit store fails without fallback")
 
     environment["CATCOPY_STORE"] = str(store)
 

@@ -23,7 +23,9 @@ Usage:
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
 
 Native clipboard options may appear in any order.
-CATCOPY_STORE supplies the store when --store is omitted.
+Storage priority: --store, CATCOPY_STORE, native default.
+Default: /run/user/UID/catcopy, or /tmp/catcopy-native-UID
+when the canonical user runtime directory is absent.
 Copy reads stdin; paste emits original bytes.
 Copy and clear are silent on success.
 
