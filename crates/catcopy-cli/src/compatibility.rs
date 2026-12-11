@@ -61,6 +61,13 @@ Usage:
   c --watch
   c --clear
 
+  c --batch NAME --clear
+  c --batch NAME -- COMMAND [ARG ...]
+  c --batch NAME --raw -- COMMAND [ARG ...]
+  c --batch NAME --show
+  c --batch NAME --path
+  c --batch NAME --append
+
   c --version
   c --help
 
@@ -77,6 +84,11 @@ Remaining legacy command and remote operations are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
+    // Batch recognition precedes ordinary source parsing.
+    if crate::batch_cli::recognizes(arguments) {
+        return run_batch(arguments);
+    }
+
     // Explicit native clipboard operations remain
     // accessible through either executable name.
     if arguments.first().is_some_and(crate::clipboard::recognizes) {
@@ -194,4 +206,57 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+/// Remove compatibility-only status options without
+/// interpreting command arguments or option values.
+fn run_batch(arguments: &[OsString]) -> io::Result<()> {
+    let mut forwarded = Vec::new();
+
+    let mut status = StatusMode::Auto;
+
+    let mut index = 0;
+
+    while index < arguments.len() {
+        let argument = &arguments[index];
+
+        match argument.to_str() {
+            Some("--") => {
+                forwarded.extend_from_slice(&arguments[index..]);
+
+                break;
+            }
+
+            Some("--batch" | "--store") => {
+                let value = arguments
+                    .get(index + 1)
+                    .ok_or_else(|| invalid("Missing batch option value"))?;
+
+                forwarded.push(argument.clone());
+                forwarded.push(value.clone());
+
+                index += 2;
+
+                continue;
+            }
+
+            Some("--quiet" | "--verbose") => {
+                if status != StatusMode::Auto {
+                    return Err(invalid("Duplicate status option"));
+                }
+
+                status = if argument == "--quiet" {
+                    StatusMode::Quiet
+                } else {
+                    StatusMode::Verbose
+                };
+            }
+
+            _ => forwarded.push(argument.clone()),
+        }
+
+        index += 1;
+    }
+
+    crate::batch_cli::run_compatibility(&forwarded, status == StatusMode::Quiet)
 }

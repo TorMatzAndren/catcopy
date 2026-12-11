@@ -183,3 +183,47 @@ artifact transport mechanism.
 Ordinary command capture, legacy automatic batch
 destinations, backend diagnostics and remote
 transport remain subsequent compatibility work.
+
+## CC1-07B.3A: Compatibility batch operations
+
+    c --batch NAME -- COMMAND
+    c --batch NAME --raw -- COMMAND
+    c --batch NAME --show
+
+The compatibility executable names select automatic
+native user clipboard publication for command reports
+and batch show.
+
+Explicit stdout overrides automatic publication.
+
+Completed unsuccessful commands and recognized launch
+failures retain and publish their diagnostic reports
+before returning the original command status.
+
+The explicit native executable retains independent
+default command accumulation and stdout retrieval.
+
+Both interfaces reuse the same parser, execution
+engine, storage engine and export implementation.
+
+The independent --append operation never implicitly
+publishes user clipboard content, regardless of
+executable name.
+
+Clear and path export remain independent operations.
+
+Clear releases committed report storage and retained
+snapshot exports rather than creating an empty
+legacy batch file.
+
+Path returns a committed snapshot, not mutable
+transaction storage.
+
+Quiet and verbose status options are recognized
+before the command execution separator.
+
+Compatibility success messages do not reproduce
+obsolete legacy internal storage paths.
+
+No changes to storage transactions, process
+supervision or terminal normalization are introduced.

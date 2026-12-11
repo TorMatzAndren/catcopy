@@ -172,7 +172,25 @@ fn parse(arguments: &[OsString]) -> io::Result<Options> {
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
-    let options = parse(arguments)?;
+    run_with_policy(arguments, false, false)
+}
+
+/// User-facing batch capture intentionally publishes
+/// accumulated reports unless another destination
+/// has been explicitly selected.
+pub fn run_compatibility(arguments: &[OsString], quiet: bool) -> io::Result<()> {
+    run_with_policy(arguments, true, quiet)
+}
+
+fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> io::Result<()> {
+    let mut options = parse(arguments)?;
+
+    if compatibility
+        && options.destination.is_none()
+        && matches!(&options.operation, Operation::Show | Operation::Command(..))
+    {
+        options.destination = Some(Destination::Clipboard);
+    }
 
     let name = options.name.as_str();
 
@@ -192,6 +210,17 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
             if let Some(destination) = options.destination {
                 export_batch(&store, &batches, name, destination)?;
+            }
+
+            if compatibility && !quiet {
+                if matches!(options.destination, Some(Destination::Clipboard)) {
+                    writeln!(io::stderr().lock(), "Copied to clipboard")?;
+                }
+
+                writeln!(
+                    io::stderr().lock(),
+                    "Appended command output to batch: {name}"
+                )?;
             }
 
             if status != 0 {
@@ -219,12 +248,21 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             Ok(())
         }
 
-        Operation::Show => export_batch(
-            &store,
-            &batches,
-            name,
-            options.destination.unwrap_or(Destination::Stdout),
-        ),
+        Operation::Show => {
+            let destination = options.destination.unwrap_or(Destination::Stdout);
+
+            export_batch(&store, &batches, name, destination)?;
+
+            if compatibility && !quiet {
+                if matches!(destination, Destination::Clipboard) {
+                    writeln!(io::stderr().lock(), "Copied to clipboard")?;
+                }
+
+                writeln!(io::stderr().lock(), "Captured batch: {name}")?;
+            }
+
+            Ok(())
+        }
 
         Operation::Path => {
             use std::os::unix::ffi::OsStrExt;
@@ -239,7 +277,15 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             stdout.flush()
         }
 
-        Operation::Clear => batches.clear(name),
+        Operation::Clear => {
+            batches.clear(name)?;
+
+            if compatibility && !quiet {
+                writeln!(io::stderr().lock(), "Cleared batch: {name}")?;
+            }
+
+            Ok(())
+        }
     }
 }
 

@@ -240,7 +240,7 @@ with tempfile.TemporaryDirectory(
         ("--quiet", "--verbose"),
         ("--not-supported",),
         ("--to", "localhost"),
-        ("--batch", "report", "--show"),
+        ("--batch", "report", "--unknown"),
     ):
         result = invoke(
             commands / "c",
