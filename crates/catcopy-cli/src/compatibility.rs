@@ -68,6 +68,9 @@ Usage:
   c --batch NAME --path
   c --batch NAME --append
 
+  c -- COMMAND [ARG ...]
+  c --stdout -- COMMAND [ARG ...]
+
   c --version
   c --help
 
@@ -80,7 +83,7 @@ Files are classified natively as text or file references.
 Mixed selections use file references.
 Explicit --file and --text override classification.
 
-Remaining legacy command and remote operations are not yet enabled.
+Remote destinations and legacy backend options are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -115,9 +118,28 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut status = StatusMode::Auto;
     let mut file_mode = FileMode::Auto;
     let mut files = Vec::new();
+    let mut command = None;
 
-    for argument in arguments {
+    for (index, argument) in arguments.iter().enumerate() {
         match argument.to_str() {
+            Some("--") => {
+                if !files.is_empty() || file_mode != FileMode::Auto {
+                    return Err(invalid(
+                        "Command capture cannot be combined with file sources",
+                    ));
+                }
+
+                let remaining = &arguments[index + 1..];
+
+                if remaining.is_empty() {
+                    return Err(invalid("Missing command to capture"));
+                }
+
+                command = Some(remaining);
+
+                break;
+            }
+
             Some("--stdout" | "--clipboard") => {
                 if destination.is_some() {
                     return Err(invalid("Duplicate capture destination"));
@@ -160,6 +182,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
             _ => files.push(argument.clone()),
         }
+    }
+
+    if let Some(command) = command {
+        return crate::compatibility_command::run(
+            command,
+            destination == Some(Destination::Stdout),
+            status == StatusMode::Quiet,
+        );
     }
 
     if !files.is_empty() {

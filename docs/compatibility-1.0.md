@@ -227,3 +227,63 @@ obsolete legacy internal storage paths.
 
 No changes to storage transactions, process
 supervision or terminal normalization are introduced.
+
+## CC1-07B.4A: Ordinary command capture
+
+    c -- COMMAND [ARG ...]
+    c --stdout -- COMMAND [ARG ...]
+
+The compatibility command consumer reuses the native
+command supervisor and anonymous payload preparation.
+
+Command stdout is captured byte-for-byte.
+Command stderr and stdin remain inherited.
+
+Original command arguments are passed directly
+without shell evaluation.
+
+Successful commands publish their captured output,
+including an empty payload.
+
+Unsuccessful commands with captured output publish
+that output before returning the original status.
+
+Unsuccessful commands without captured output
+preserve the existing destination.
+
+Recognized launch failures preserve the existing
+clipboard and conventional exit status.
+
+External cancellation during command execution
+prevents destination publication.
+
+These compatibility semantics deliberately differ
+from explicit native command capture, which
+preserves the existing clipboard on unsuccessful
+commands and empty stdout.
+
+Both policies reuse the same command supervisor
+and selection publication implementation.
+
+Explicit stdout transports captured bytes without
+mutating clipboard state.
+
+Quiet mode suppresses CatCopy success messages,
+not command stderr or failure diagnostics.
+
+The compatibility consumer currently prepares
+captured bytes in anonymous native storage before
+destination publication.
+
+The accepted command supervisor, process ownership,
+terminal ownership and storage implementation
+remain unchanged.
+
+Cancellation during post-execution preparation or
+destination publication is not comprehensively
+qualified by this milestone.
+
+Dedicated compatibility command PTY qualification
+remains outstanding.
+
+No additional runtime dependencies are introduced.

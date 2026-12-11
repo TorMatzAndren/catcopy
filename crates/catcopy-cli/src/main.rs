@@ -6,6 +6,7 @@ mod batch_command;
 mod clipboard;
 mod command_capture;
 mod compatibility;
+mod compatibility_command;
 mod file_capture;
 mod file_source;
 mod inspect_selection;
