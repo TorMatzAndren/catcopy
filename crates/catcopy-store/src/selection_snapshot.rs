@@ -70,6 +70,30 @@ impl StoreDirectory {
 }
 
 impl SelectionSnapshot {
+    /// Obtain publication identity without allocating
+    /// a complete metadata projection.
+    pub fn id(&self) -> PayloadId {
+        match self {
+            Self::Single(reader) => reader.metadata().id,
+            Self::Bundle(reader) => reader.index().id,
+        }
+    }
+
+    /// Require this exact publication identity.
+    ///
+    /// The returned snapshot retains its original
+    /// descriptor across later selection replacement.
+    pub fn require_id(self, expected: PayloadId) -> io::Result<Self> {
+        if self.id() != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Requested clipboard publication is no longer current",
+            ));
+        }
+
+        Ok(self)
+    }
+
     /// Inspect metadata without reading payload bytes.
     pub fn metadata(&self) -> SelectionMetadata {
         match self {

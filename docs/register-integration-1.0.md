@@ -86,3 +86,30 @@ establishing the native metadata interface.
 Future Register integration must be qualified against
 isolated storage and synthetic evidence before production
 migration.
+
+## Identity-bound retrieval
+
+Consumers may inspect a selection and subsequently
+request its exact publication identity:
+
+    catcopy-native --paste --id PUBLICATION_ID
+
+The request opens one validated selection snapshot.
+Identity validation and content retrieval operate
+on the same retained descriptor.
+
+If the current publication does not match, retrieval
+fails before payload output.
+
+Once a matching snapshot has been acquired, subsequent
+replacement or clearing does not invalidate its reader.
+
+Content digest equality is not publication identity
+equality. Intentional identical copies remain distinct.
+
+This operation prevents metadata/payload misassociation.
+It does not retain historical publications and is not
+a substitute for publication-time Register retention.
+
+Identity validation is independent of fresh content
+integrity verification.

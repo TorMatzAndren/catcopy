@@ -1,6 +1,6 @@
 //! Graphical-session-independent clipboard interface.
 
-use catcopy_core::{MediaType, PayloadKind};
+use catcopy_core::{MediaType, PayloadId, PayloadKind};
 use catcopy_store::StoreDirectory;
 
 use std::ffi::OsString;
@@ -34,6 +34,7 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--inspect"
                 | "--mime"
                 | "--representation"
+                | "--id"
                 | "--selection"
                 | "--store"
         )
@@ -42,6 +43,7 @@ pub fn recognizes(argument: &OsString) -> bool {
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut operation = None;
+    let mut expected_id: Option<PayloadId> = None;
     let mut selection = None;
     let mut directory = None;
     let mut media_type: Option<MediaType> = None;
@@ -65,6 +67,23 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     Some("--inspect") => Operation::Inspect,
                     _ => Operation::Clear,
                 });
+            }
+
+            Some("--id") => {
+                if expected_id.is_some() {
+                    return Err(invalid("Duplicate publication identity"));
+                }
+
+                let value = arguments
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| invalid("Missing publication identity"))?;
+
+                expected_id = Some(
+                    value
+                        .parse::<PayloadId>()
+                        .map_err(|_| invalid("Invalid publication identity"))?,
+                );
             }
 
             Some("--selection") => {
@@ -144,6 +163,10 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         return Err(invalid("Representations require copy without --mime"));
     }
 
+    if expected_id.is_some() && !matches!(operation, Operation::Paste) {
+        return Err(invalid("Publication identity requires paste"));
+    }
+
     let selection = selection.unwrap_or("clipboard");
 
     let directory = directory.or_else(|| std::env::var_os("CATCOPY_STORE").map(PathBuf::from));
@@ -192,6 +215,11 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
         Operation::Paste => {
             let snapshot = store.open_selection_snapshot(selection)?;
+
+            let snapshot = match expected_id {
+                Some(id) => snapshot.require_id(id)?,
+                None => snapshot,
+            };
 
             let mut output = io::stdout().lock();
 

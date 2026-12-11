@@ -30,6 +30,11 @@ Usage:
 Inspect emits structured JSON selection metadata.
 Stored digests are not freshly verified by inspection.
 
+  catcopy-native --paste --id ID [--mime TYPE] [--selection NAME] [--store DIRECTORY]
+
+Conditional paste retrieves only the requested publication.
+A stale publication identity is rejected before payload output.
+
 Watch emits ready, changed, cleared, resync or invalidated.
 Notifications describe state changes, not payload contents.
 Watch runs until terminated or its directory is invalidated.
