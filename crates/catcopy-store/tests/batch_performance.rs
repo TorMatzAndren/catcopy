@@ -78,13 +78,25 @@ fn measure(runtime: &Path, record_size: usize, record_count: usize) {
     println!("Final payload: {:.3} MiB", payload_bytes as f64 / 1048576.0);
 
     println!(
-        "Theoretical logical write volume: {:.3} MiB",
+        "Original replacement logical write volume: {:.3} MiB",
         logical_write_bytes as f64 / 1048576.0
     );
 
     println!(
-        "Logical write amplification: {:.2}x",
+        "Original replacement write amplification: {:.2}x",
         logical_write_bytes as f64 / payload_bytes as f64
+    );
+
+    let incremental_bytes = payload_bytes + 32 * record_count as u64;
+
+    println!(
+        "Incremental logical content and commit bytes: {}",
+        incremental_bytes
+    );
+
+    println!(
+        "Incremental logical write amplification: {:.6}x",
+        incremental_bytes as f64 / payload_bytes as f64
     );
 
     println!("Median append: {median:.3} ms");

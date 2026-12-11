@@ -158,3 +158,39 @@ Actual SIGKILL interruption qualification remains a
 separate acceptance step.
 
 The format is not yet a production storage contract.
+
+## Actual process interruption qualification
+
+CC1-06B.2B.3 terminates a real writer with SIGKILL
+after the first partial record has been written and
+before successful source EOF.
+
+Both initial-generation creation and existing-generation
+append are qualified.
+
+The initial generation remains anonymous and disappears
+when the interrupted process loses its descriptors.
+
+For an existing generation, the previous commit record
+remains unchanged and authoritative.
+
+Previously opened readers exclude the uncommitted tail,
+including while the writer holds its mutation lock.
+
+Process termination releases the mutation lock.
+
+A subsequent writer truncates the abandoned tail and
+commits only its own prepared report.
+
+Exact report bytes and complete release are verified.
+
+This qualifies interruption during report-data
+preparation. It is not exhaustive fault injection at
+every commit-publication syscall boundary.
+
+Power-loss durability, arbitrary same-user filesystem
+tampering and legacy path export remain outside this
+qualification.
+
+Batch storage remains independent of user clipboard,
+history and artifact publication traffic.
