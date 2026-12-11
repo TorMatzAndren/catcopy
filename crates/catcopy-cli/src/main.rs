@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
 mod argument_quote;
+mod backend;
 mod batch_cli;
 mod batch_command;
 mod clipboard;

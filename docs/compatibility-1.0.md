@@ -320,3 +320,48 @@ active command capture remain applicable.
 Local compatibility capture development is closed.
 Backend diagnostics, remote transport and release
 integration remain outstanding.
+
+## CC1-07C.1: Native backend policy
+
+    c --backend native
+    c --backend auto
+    c --backends
+
+Native is the standalone default clipboard backend.
+
+Auto selects native independently of graphical
+environment variables and external executable
+availability.
+
+CATCOPY_PRIORITY no longer redirects native
+clipboard operations to external utilities.
+
+Explicit requests for legacy graphical backends
+fail with an interoperability diagnostic.
+
+No legacy backend name silently aliases native.
+
+Backend diagnostics are emitted to stderr and
+do not consume input or mutate clipboard state.
+
+The diagnostic report describes compiled native
+capabilities, not proof of current filesystem
+accessibility or successful graphical integration.
+
+Graphical environment variables are informational.
+
+Backend selectors are resolved before capture
+dispatch. Native option operands and command
+arguments remain intact.
+
+Backend diagnostics cannot be combined with
+capture operations.
+
+Optional graphical adapters remain a separate
+integration concern.
+
+The native engine does not acquire dependencies
+on X11, Wayland, external clipboard utilities
+or resident services.
+
+Production CatCopy remains unchanged.

@@ -71,6 +71,10 @@ Usage:
   c -- COMMAND [ARG ...]
   c --stdout -- COMMAND [ARG ...]
 
+  c --backend native
+  c --backend auto
+  c --backends
+
   c --version
   c --help
 
@@ -83,10 +87,20 @@ Files are classified natively as text or file references.
 Mixed selections use file references.
 Explicit --file and --text override classification.
 
-Remote destinations and legacy backend options are not yet enabled.
+The native backend is independent of graphical sessions.
+Optional graphical interoperability is not yet integrated.
+Remote destinations are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
+    let (forwarded, report) = crate::backend::resolve(arguments)?;
+
+    if report {
+        return crate::backend::report();
+    }
+
+    let arguments = forwarded.as_slice();
+
     // Batch recognition precedes ordinary source parsing.
     if crate::batch_cli::recognizes(arguments) {
         return run_batch(arguments);
