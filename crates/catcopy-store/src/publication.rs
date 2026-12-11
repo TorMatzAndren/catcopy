@@ -10,28 +10,11 @@ use crate::{
 
 use catcopy_core::{ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata, transfer_stream};
 
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, fchmod, openat, renameat_with, unlinkat};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, fchmod, linkat, openat};
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-
-/// Owns an unpublished staging entry.
-///
-/// Ordinary errors and unwinding remove incomplete
-/// staging files without affecting existing publications.
-struct Staging<'a> {
-    directory: &'a StoreDirectory,
-    name: String,
-    published: bool,
-}
-
-impl Drop for Staging<'_> {
-    fn drop(&mut self) {
-        if !self.published {
-            let _ = unlinkat(self.directory, self.name.as_str(), AtFlags::empty());
-        }
-    }
-}
+use std::os::fd::AsRawFd;
 
 impl StoreDirectory {
     /// Publish an independent immutable-by-contract payload.
@@ -75,23 +58,15 @@ impl StoreDirectory {
     ) -> io::Result<PayloadMetadata> {
         let name = id.to_string();
 
-        let staging_id =
-            PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
-
-        let staging_name = format!(".stage-{staging_id}");
-
+        // Anonymous staging has no directory entry.
+        // The kernel releases unpublished storage when
+        // its final descriptor closes.
         let descriptor = openat(
             self,
-            staging_name.as_str(),
-            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            ".",
+            OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
             Mode::from_bits_truncate(0o600),
         )?;
-
-        let mut staging = Staging {
-            directory: self,
-            name: staging_name,
-            published: false,
-        };
 
         // Establish exact permissions regardless of umask.
         fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
@@ -132,16 +107,21 @@ impl StoreDirectory {
 
         file.sync_all()?;
 
-        // Never fall back to an overwriting rename.
-        renameat_with(
-            self,
-            staging.name.as_str(),
+        // Publish the completed anonymous inode.
+        // linkat cannot replace an existing entry.
+        //
+        // The procfs descriptor reference permits
+        // unprivileged publication without resolving
+        // the original store directory pathname.
+        let descriptor_path = format!("/proc/self/fd/{}", file.as_raw_fd());
+
+        linkat(
+            CWD,
+            descriptor_path.as_str(),
             self,
             name.as_str(),
-            RenameFlags::NOREPLACE,
+            AtFlags::SYMLINK_FOLLOW,
         )?;
-
-        staging.published = true;
 
         Ok(metadata)
     }

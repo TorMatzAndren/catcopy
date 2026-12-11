@@ -194,9 +194,10 @@ fn unfinished_publication_has_no_final_entry() {
 
     let metadata = worker.join().unwrap().unwrap();
 
-    assert_eq!(names.len(), 1);
-
-    assert!(names[0].to_string_lossy().starts_with(".stage-"));
+    assert!(
+        names.is_empty(),
+        "Unpublished data must have no directory entry"
+    );
 
     let final_path = fixture.path().join(metadata.id.to_string());
 
@@ -280,4 +281,31 @@ fn publication_uses_retained_directory_descriptor() {
     assert!(renamed.join(metadata.id.to_string()).is_file());
 
     assert_eq!(fs::read_dir(original).unwrap().count(), 0);
+}
+
+#[test]
+fn unwinding_leaves_no_staging_entry() {
+    struct PanickingReader;
+
+    impl Read for PanickingReader {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            panic!("Injected source panic");
+        }
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+
+    std::fs::set_permissions(
+        fixture.path(),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
+
+    let store = StoreDirectory::open(fixture.path()).unwrap();
+
+    let result = std::panic::catch_unwind(|| store.publish(PanickingReader, PayloadKind::Bytes));
+
+    assert!(result.is_err());
+
+    assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 0);
 }
