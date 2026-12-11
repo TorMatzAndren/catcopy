@@ -32,3 +32,7 @@ pub use bundle_selection::BundleReader;
 mod selection_snapshot;
 
 pub use selection_snapshot::SelectionSnapshot;
+
+mod selection_events;
+
+pub use selection_events::{SelectionEvent, SelectionSubscription};
