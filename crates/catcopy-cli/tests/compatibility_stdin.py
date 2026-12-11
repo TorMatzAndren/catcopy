@@ -239,7 +239,7 @@ with tempfile.TemporaryDirectory(
         ("--stdout", "--clipboard"),
         ("--quiet", "--verbose"),
         ("--not-supported",),
-        ("--to", "localhost"),
+        ("--to", "invalid host"),
         ("--batch", "report", "--unknown"),
     ):
         result = invoke(

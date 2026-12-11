@@ -483,3 +483,51 @@ explicitly isolate stdin with -n to prevent consumption
 of the surrounding execution heredoc.
 
 No runtime source changes were required.
+
+## CC1-07D.3A: Compatibility SSH destinations
+
+    c --to HOST
+    c --to HOST FILE [FILE ...]
+    c --to HOST --text FILE [FILE ...]
+
+Compatibility remote capture reuses the qualified
+native SSH sender and receiver.
+
+Host validation precedes capture and transport.
+
+Conflicting destinations fail without publication.
+
+Stdin and framed file payloads retain exact bytes.
+Remote delivery does not replace the local clipboard.
+
+Automatic binary or mixed file-reference selections
+are refused for remote transport.
+
+Explicit --text permits framed arbitrary bytes,
+including binary source content.
+
+Remote path references are not treated as actual
+transferred file artifacts.
+
+Localhost, 127.0.0.1 and the current kernel hostname
+select direct local publication without SSH.
+
+Explicit user-qualified destinations retain SSH
+semantics, even when addressing a local machine.
+
+Remote stdin capture is silent on success by default.
+Verbose mode enables confirmation messages.
+Quiet mode suppresses file capture confirmations.
+
+The optional SSH client retains its existing
+authentication and host verification configuration.
+
+No changes to the previously qualified wire format,
+receiver implementation or SSH sender are introduced.
+
+Compatibility command and batch remote destinations
+remain outstanding.
+
+This qualification uses an SSH test double and the
+actual receiver. Real cross-architecture transport
+was separately qualified in CC1-07D.2.

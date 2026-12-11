@@ -6,7 +6,7 @@ use crate::file_source::FileSources;
 use catcopy_core::{MediaType, PayloadKind};
 use catcopy_store::StoreDirectory;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -18,7 +18,24 @@ pub enum FileMode {
     Reference,
 }
 
-pub fn run(files: &[OsString], mode: FileMode, stdout: bool, quiet: bool) -> io::Result<()> {
+pub fn run(
+    files: &[OsString],
+    mode: FileMode,
+    stdout: bool,
+    quiet: bool,
+    remote_host: Option<&OsStr>,
+) -> io::Result<()> {
+    if let Some(host) = remote_host {
+        crate::remote::validate_host(host)?;
+
+        if stdout || mode == FileMode::Reference {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid remote file destination",
+            ));
+        }
+    }
+
     if stdout && mode == FileMode::Reference {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -52,6 +69,33 @@ pub fn run(files: &[OsString], mode: FileMode, stdout: bool, quiet: bool) -> io:
         FileMode::Text => false,
         FileMode::Reference => true,
     };
+
+    if let Some(host) = remote_host {
+        if reference {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Remote file attachments require artifact transport; use --text for explicit framed byte transport",
+            ));
+        }
+
+        let mut prepared = crate::batch_cli::prepare_report(&store)?;
+
+        sources.write_framed(&mut prepared)?;
+
+        crate::remote::send_prepared(host, prepared)?;
+
+        if !quiet {
+            writeln!(
+                io::stderr().lock(),
+                "Copied to remote clipboard: {}",
+                host.to_string_lossy(),
+            )?;
+
+            report_status(b"Captured file(s):", files)?;
+        }
+
+        return Ok(());
+    }
 
     // Finish preparation before selection publication.
     // Failed file reads cannot replace the clipboard.

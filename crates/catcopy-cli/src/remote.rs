@@ -50,6 +50,20 @@ pub(crate) fn validate_host(host: &OsStr) -> io::Result<&str> {
     Ok(host)
 }
 
+/// Explicit local host names do not require SSH.
+///
+/// A user-qualified destination remains an SSH
+/// destination even when its host is local.
+pub(crate) fn is_local_target(host: &OsStr) -> bool {
+    if matches!(host.to_str(), Some("localhost" | "127.0.0.1")) {
+        return true;
+    }
+
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .is_some_and(|name| host == OsStr::new(name.trim_end()))
+}
+
 /// Transfer an already prepared, complete payload.
 ///
 /// The remote command contains only a fixed operation

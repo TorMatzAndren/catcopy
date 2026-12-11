@@ -75,6 +75,9 @@ Usage:
   c --backend auto
   c --backends
 
+  c --to HOST
+  c --to HOST FILE [FILE ...]
+
   c --version
   c --help
 
@@ -89,7 +92,8 @@ Explicit --file and --text override classification.
 
 The native backend is independent of graphical sessions.
 Optional graphical interoperability is not yet integrated.
-Remote destinations are not yet enabled.
+Remote stdin and framed file capture use optional SSH.
+Remote ordinary commands and batches are not yet enabled.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -133,8 +137,15 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut file_mode = FileMode::Auto;
     let mut files = Vec::new();
     let mut command = None;
+    let mut remote_host: Option<&OsString> = None;
+    let mut skip_operand = false;
 
     for (index, argument) in arguments.iter().enumerate() {
+        if skip_operand {
+            skip_operand = false;
+            continue;
+        }
+
         match argument.to_str() {
             Some("--") => {
                 if !files.is_empty() || file_mode != FileMode::Auto {
@@ -154,8 +165,23 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 break;
             }
 
+            Some("--to") => {
+                if remote_host.is_some() || destination.is_some() {
+                    return Err(invalid("Conflicting capture destinations"));
+                }
+
+                let host = arguments
+                    .get(index + 1)
+                    .ok_or_else(|| invalid("Missing SSH destination"))?;
+
+                crate::remote::validate_host(host.as_os_str())?;
+
+                remote_host = Some(host);
+                skip_operand = true;
+            }
+
             Some("--stdout" | "--clipboard") => {
-                if destination.is_some() {
+                if destination.is_some() || remote_host.is_some() {
                     return Err(invalid("Duplicate capture destination"));
                 }
 
@@ -198,7 +224,15 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         }
     }
 
+    let remote_host = remote_host
+        .map(OsString::as_os_str)
+        .filter(|host| !crate::remote::is_local_target(host));
+
     if let Some(command) = command {
+        if remote_host.is_some() {
+            return Err(invalid("Remote command capture is not yet enabled"));
+        }
+
         return crate::compatibility_command::run(
             command,
             destination == Some(Destination::Stdout),
@@ -212,6 +246,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             file_mode,
             destination == Some(Destination::Stdout),
             status == StatusMode::Quiet,
+            remote_host,
         );
     }
 
@@ -223,6 +258,26 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         io::stderr().lock().write_all(HELP.as_bytes())?;
 
         return Err(invalid("No capture source specified"));
+    }
+
+    if let Some(host) = remote_host {
+        crate::remote::send_stdin(host)?;
+
+        if status == StatusMode::Verbose {
+            let mut output = io::stderr().lock();
+
+            writeln!(
+                output,
+                "Copied to remote clipboard: {}",
+                host.to_string_lossy(),
+            )?;
+
+            writeln!(output, "Captured stdin")?;
+
+            output.flush()?;
+        }
+
+        return Ok(());
     }
 
     let destination = destination.unwrap_or(Destination::Clipboard);
