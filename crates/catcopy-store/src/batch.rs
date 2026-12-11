@@ -148,6 +148,11 @@ fn entry_name(name: &str) -> io::Result<String> {
 }
 
 impl BatchStore {
+    /// Validate a batch identifier before accepting input.
+    pub fn validate_name(name: &str) -> io::Result<()> {
+        entry_name(name).map(|_| ())
+    }
+
     pub fn open(store: &StoreDirectory) -> io::Result<Self> {
         match mkdirat(store, DIRECTORY, Mode::from_bits_truncate(0o700)) {
             Ok(()) | Err(Errno::EXIST) => {}

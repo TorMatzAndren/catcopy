@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+mod batch_cli;
 mod clipboard;
 mod command_capture;
 mod inspect_selection;
@@ -177,6 +178,13 @@ fn print_metadata(metadata: &PayloadMetadata, verified: bool) -> io::Result<()> 
 
 fn run() -> io::Result<()> {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--batch")
+    {
+        return batch_cli::run(&arguments);
+    }
 
     if arguments.first().is_some_and(clipboard::recognizes) {
         return clipboard::run(&arguments);
