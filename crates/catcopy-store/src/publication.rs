@@ -8,7 +8,7 @@ use crate::{
     format::{HEADER_SIZE, encode},
 };
 
-use catcopy_core::{PayloadId, PayloadKind, PayloadMetadata, transfer_stream};
+use catcopy_core::{ContentIntegrity, PayloadId, PayloadKind, PayloadMetadata, transfer_stream};
 
 use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, fchmod, openat, renameat_with, unlinkat};
 
@@ -45,7 +45,25 @@ impl StoreDirectory {
     pub fn publish(&self, source: impl Read, kind: PayloadKind) -> io::Result<PayloadMetadata> {
         let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
 
-        self.publish_with_id(source, kind, id)
+        self.publish_with_id(source, kind, id, None)
+    }
+
+    /// Publish only if the received bytes match
+    /// independently supplied content integrity.
+    ///
+    /// A mismatch never creates a published entry.
+    /// Expected integrity must come from a trusted source.
+    ///
+    /// A fresh local publication identity is assigned.
+    pub fn publish_verified(
+        &self,
+        source: impl Read,
+        kind: PayloadKind,
+        expected: ContentIntegrity,
+    ) -> io::Result<PayloadMetadata> {
+        let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
+
+        self.publish_with_id(source, kind, id, Some(expected))
     }
 
     fn publish_with_id(
@@ -53,6 +71,7 @@ impl StoreDirectory {
         source: impl Read,
         kind: PayloadKind,
         id: PayloadId,
+        expected: Option<ContentIntegrity>,
     ) -> io::Result<PayloadMetadata> {
         let name = id.to_string();
 
@@ -81,7 +100,25 @@ impl StoreDirectory {
 
         file.write_all(&[0_u8; HEADER_SIZE])?;
 
-        let integrity = transfer_stream(source, &mut file)?;
+        let integrity = match expected {
+            Some(expected) => {
+                // Consume at most the expected length plus
+                // one byte to detect oversized input.
+                let limit = expected.size.saturating_add(1);
+
+                let actual = transfer_stream(source.take(limit), &mut file)?;
+
+                if actual != expected {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Imported payload integrity mismatch",
+                    ));
+                }
+
+                actual
+            }
+            None => transfer_stream(source, &mut file)?,
+        };
 
         let metadata = PayloadMetadata {
             id,
@@ -129,7 +166,7 @@ mod tests {
         let id = PayloadId::from_bytes([0xA5; 16]);
 
         store
-            .publish_with_id(&b"original"[..], PayloadKind::Bytes, id)
+            .publish_with_id(&b"original"[..], PayloadKind::Bytes, id, None)
             .unwrap();
 
         let path = fixture.path().join(id.to_string());
@@ -137,7 +174,7 @@ mod tests {
         let original = fs::read(&path).unwrap();
 
         let error = store
-            .publish_with_id(&b"replacement"[..], PayloadKind::Bytes, id)
+            .publish_with_id(&b"replacement"[..], PayloadKind::Bytes, id, None)
             .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
