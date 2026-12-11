@@ -322,3 +322,52 @@ work.
 
 No additional dependencies, storage format changes
 or process supervision changes are introduced.
+
+## Explicit command destinations
+
+    catcopy-native --batch NAME -- COMMAND
+    catcopy-native --clipboard --batch NAME -- COMMAND
+    catcopy-native --stdout --batch NAME -- COMMAND
+
+A destination-free command appends its complete report
+without publishing to the user clipboard.
+
+An explicit destination exports the accumulated report
+after successful batch append.
+
+Completed unsuccessful commands and recognized launch
+failures retain their diagnostic reports, perform the
+requested export and then return their command status.
+
+Batch append and export are separate operations.
+
+Export opens a consistent committed snapshot after
+append. Concurrent batch contributions may therefore
+be included in the exported report.
+
+An export failure does not roll back a successfully
+committed report. Infrastructure failure takes
+precedence over the command exit status when export
+cannot complete.
+
+External cancellation during command capture prevents
+report append and destination export.
+
+The existing cancellation boundary does not promise
+rollback after report publication.
+
+Both show and command export share one destination
+implementation.
+
+Explicit conflicting destinations are rejected before
+command execution.
+
+The independent --append transport operation does not
+implicitly publish clipboard content.
+
+Legacy automatic destination selection remains a
+compatibility-interface concern.
+
+No changes to native storage transactions, shared
+process supervision, terminal normalization or
+argument presentation are required.

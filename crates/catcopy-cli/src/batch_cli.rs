@@ -157,8 +157,8 @@ fn parse(arguments: &[OsString]) -> io::Result<Options> {
         return Err(invalid("Raw mode requires a command"));
     }
 
-    if destination.is_some() && !matches!(&operation, Operation::Show) {
-        return Err(invalid("Destination requires batch show"));
+    if destination.is_some() && !matches!(&operation, Operation::Show | Operation::Command(..)) {
+        return Err(invalid("Destination requires batch show or command"));
     }
 
     Ok(Options {
@@ -186,7 +186,17 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     match options.operation {
         Operation::Command(arguments, raw) => {
-            crate::batch_command::run(&store, &batches, name, &arguments, raw)
+            let status = crate::batch_command::run(&store, &batches, name, &arguments, raw)?;
+
+            if let Some(destination) = options.destination {
+                export_batch(&store, &batches, name, destination)?;
+            }
+
+            if status != 0 {
+                std::process::exit(status);
+            }
+
+            Ok(())
         }
 
         Operation::Append => {
@@ -207,29 +217,12 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             Ok(())
         }
 
-        Operation::Show => {
-            let mut reader = batches.open_batch(name)?;
-
-            match options.destination.unwrap_or(Destination::Stdout) {
-                Destination::Stdout => {
-                    let mut stdout = io::stdout().lock();
-
-                    io::copy(&mut reader, &mut stdout)?;
-
-                    stdout.flush()
-                }
-
-                Destination::Clipboard => {
-                    store.copy_selection(
-                        "clipboard",
-                        &mut reader,
-                        catcopy_core::PayloadKind::Bytes,
-                    )?;
-
-                    Ok(())
-                }
-            }
-        }
+        Operation::Show => export_batch(
+            &store,
+            &batches,
+            name,
+            options.destination.unwrap_or(Destination::Stdout),
+        ),
 
         Operation::Clear => batches.clear(name),
     }
@@ -248,4 +241,32 @@ pub(crate) fn prepare_report(store: &StoreDirectory) -> io::Result<File> {
     fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
 
     Ok(File::from(descriptor))
+}
+
+/// Export one consistent committed report snapshot.
+///
+/// Export does not consume or mutate the batch.
+fn export_batch(
+    store: &StoreDirectory,
+    batches: &BatchStore,
+    name: &str,
+    destination: Destination,
+) -> io::Result<()> {
+    let mut reader = batches.open_batch(name)?;
+
+    match destination {
+        Destination::Stdout => {
+            let mut stdout = io::stdout().lock();
+
+            io::copy(&mut reader, &mut stdout)?;
+
+            stdout.flush()
+        }
+
+        Destination::Clipboard => {
+            store.copy_selection("clipboard", &mut reader, catcopy_core::PayloadKind::Bytes)?;
+
+            Ok(())
+        }
+    }
 }

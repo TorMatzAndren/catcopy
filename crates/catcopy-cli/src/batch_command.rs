@@ -20,7 +20,7 @@ pub fn run(
     name: &str,
     arguments: &[OsString],
     raw: bool,
-) -> io::Result<()> {
+) -> io::Result<i32> {
     let (program, command_arguments) = arguments
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing batch command"))?;
@@ -111,9 +111,5 @@ pub fn run(
 
     batches.append(name, prepared)?;
 
-    if status != 0 {
-        std::process::exit(status);
-    }
-
-    Ok(())
+    Ok(status)
 }

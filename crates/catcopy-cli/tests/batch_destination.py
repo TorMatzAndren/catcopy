@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory(
             "--batch", "research", "--clipboard", "--append",
         ),
         (
-            "--batch", "research", "--clipboard",
+            "--batch", "research", "--clipboard", "--stdout",
             "--", "/bin/touch", str(sentinel),
         ),
         (
