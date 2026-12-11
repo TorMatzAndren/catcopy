@@ -6,6 +6,7 @@ mod batch_command;
 mod clipboard;
 mod command_capture;
 mod compatibility;
+mod file_source;
 mod inspect_selection;
 mod process_lifecycle;
 mod terminal_normalize;
@@ -78,6 +79,11 @@ Default: /run/user/UID/catcopy, or /tmp/catcopy-native-UID
 when the canonical user runtime directory is absent.
 Copy reads stdin; paste emits original bytes.
 Copy and clear are silent on success.
+
+  catcopy-native --classify-files FILE [FILE ...]
+  catcopy-native --file-uris FILE [FILE ...]
+
+File classification and URI output do not modify the clipboard.
 
   catcopy-native --stdout [FILE ...]
   catcopy-native --stdout --text [FILE ...]
@@ -189,6 +195,12 @@ fn run() -> io::Result<()> {
 
     if compatibility::recognizes(&executable) {
         return compatibility::run(&arguments);
+    }
+
+    if let Some((first, operands)) = arguments.split_first()
+        && let Some(operation @ ("--classify-files" | "--file-uris")) = first.to_str()
+    {
+        return file_source::run(operation, operands);
     }
 
     if batch_cli::recognizes(&arguments) {

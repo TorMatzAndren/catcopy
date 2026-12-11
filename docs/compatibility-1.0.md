@@ -73,3 +73,57 @@ boundary rather than by weakening native capture.
 
 Optional graphical interoperability is separate from
 the native compatibility interface and its dependencies.
+
+## CC1-07B.2A: Native file sources
+
+The native file-source implementation retains opened
+regular-file descriptors across validation,
+classification and framed payload preparation.
+
+Nonblocking opening avoids waiting indefinitely on
+FIFO operands before regular-file validation.
+
+All operands are opened and validated before framed
+or URI output begins.
+
+Regular-file symlinks remain supported.
+
+Native classification uses bounded-memory streaming
+UTF-8 validation and explicit binary control-byte
+detection.
+
+Empty files are text. Invalid or incomplete UTF-8,
+NUL and selected binary control bytes select file
+references.
+
+Mixed selections select file references.
+
+This policy deliberately replaces the external file
+utility's libmagic heuristics. It does not claim
+exact classification equivalence for every format.
+
+Explicit text and file-reference overrides will
+remain available in the compatibility interface.
+
+Legacy transport framing is centralized and shared
+with explicit stdout transport.
+
+File URI generation preserves Unix path bytes using
+percent encoding and CRLF record delimiters.
+
+File references identify original paths, not embedded
+file contents. Original files must remain available
+to consumers.
+
+Retaining a source descriptor does not create an
+immutable snapshot of a concurrently modified file.
+
+Explicit native --classify-files and --file-uris
+operations emit inspection or representation output
+without modifying clipboard state.
+
+Compatibility file publication will consume the same
+source implementation.
+
+No external classifier, URI generator, graphical
+dependency or resident service is introduced.
