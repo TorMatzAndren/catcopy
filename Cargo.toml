@@ -1,5 +1,8 @@
 [workspace]
-members = ["crates/catcopy-core"]
+members = [
+    "crates/catcopy-core",
+    "crates/catcopy-store",
+]
 resolver = "3"
 
 [workspace.package]

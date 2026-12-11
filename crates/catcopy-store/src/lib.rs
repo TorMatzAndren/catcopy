@@ -1,0 +1,8 @@
+#![forbid(unsafe_code)]
+
+//! Native CatCopy storage.
+//!
+//! The storage representation is independent of
+//! application messaging and network transport.
+
+pub mod format;
