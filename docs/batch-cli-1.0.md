@@ -240,3 +240,39 @@ for arbitrary argument sequences or every locale.
 
 Dedicated interactive batch PTY qualification and
 legacy destination/export integration remain pending.
+
+## Interactive batch command qualification
+
+CC1-06B.3B.4A-R1 qualifies actual controlling-terminal
+operation using a real pseudo-terminal.
+
+Commands receive interactive input and own terminal
+foreground process-group authority during execution.
+
+Combined stdout and stderr remain captured as report
+content. Direct controlling-terminal communication
+remains possible through /dev/tty.
+
+Normal and unsuccessful completion retain reports
+and restore foreground ownership.
+
+Keyboard-generated SIGINT directed at the foreground
+command group is retained as a command outcome
+with status 130.
+
+The test synchronizes after partial output has been
+written and uses the operating system's default
+SIGINT disposition rather than Python's exception
+presentation.
+
+External cancellation directed at CatCopy itself
+returns status 143 and preserves the previous report.
+
+User clipboard identity remains unchanged throughout
+batch execution and retrieval.
+
+The qualification does not establish full shell job
+control or supervision of deliberately escaped
+descendants.
+
+No runtime implementation changes were required.
