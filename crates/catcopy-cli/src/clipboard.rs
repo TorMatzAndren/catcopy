@@ -44,6 +44,7 @@ pub fn recognizes(argument: &OsString) -> bool {
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut operation = None;
+    let mut command: Option<Vec<OsString>> = None;
     let mut consume = false;
     let mut expected_id: Option<PayloadId> = None;
     let mut selection = None;
@@ -56,6 +57,17 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     while let Some(argument) = arguments.next() {
         match argument.to_str() {
+            Some("--") => {
+                let remaining: Vec<OsString> = arguments.cloned().collect();
+
+                if remaining.is_empty() {
+                    return Err(invalid("Missing command to capture"));
+                }
+
+                command = Some(remaining);
+                break;
+            }
+
             Some("--copy" | "--paste" | "--clear" | "--types" | "--watch" | "--inspect") => {
                 if operation.is_some() {
                     return Err(invalid("Specify exactly one clipboard operation"));
@@ -181,7 +193,25 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         return Err(invalid("One-time retrieval requires paste"));
     }
 
+    if command.is_some() && (!matches!(operation, Operation::Copy) || !representations.is_empty()) {
+        return Err(invalid(
+            "Command capture requires copy without representations",
+        ));
+    }
+
     let selection = selection.unwrap_or("clipboard");
+
+    // Validate before executing a command with possible
+    // side effects.
+    if selection.is_empty()
+        || selection.len() > 128
+        || matches!(selection, "." | "..")
+        || !selection
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Err(invalid("Invalid selection name"));
+    }
 
     let directory = directory.or_else(|| std::env::var_os("CATCOPY_STORE").map(PathBuf::from));
 
@@ -192,6 +222,15 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     match operation {
         Operation::Copy => {
+            if let Some(command) = command {
+                return crate::command_capture::run(
+                    &store,
+                    selection,
+                    &command,
+                    media_type.as_ref(),
+                );
+            }
+
             if !representations.is_empty() {
                 let mut inputs = Vec::new();
 

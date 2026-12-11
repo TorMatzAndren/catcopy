@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod clipboard;
+mod command_capture;
 mod inspect_selection;
 mod terminal;
 mod watch;
@@ -40,6 +41,13 @@ A stale publication identity is rejected before payload output.
 One-time paste atomically claims and removes a selection.
 Invalid identity or MIME constraints preserve the selection.
 Consumption precedes output; failed delivery does not restore it.
+
+  catcopy-native --copy [--mime TYPE] [--selection NAME] -- COMMAND [ARG ...]
+
+Capture successful non-interactive command stdout.
+Command stderr and exit status are preserved.
+Failed commands and empty stdout preserve the selection.
+Arguments are passed directly without implicit shell evaluation.
 
 Watch emits ready, changed, cleared, resync or invalidated.
 Notifications describe state changes, not payload contents.
