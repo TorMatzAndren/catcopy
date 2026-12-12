@@ -148,3 +148,46 @@ remain outstanding.
 
 Native core and production installations remain
 unchanged.
+
+## CC1-08B.3B.3: Outgoing transfer lifetime
+
+A controlled independent Xlib requestor qualifies
+incremental transfer behaviour beyond ordinary
+xclip retrieval.
+
+The independent requestor is test infrastructure.
+The production adapter does not depend on Xlib.
+
+A paused requestor does not prevent independent
+clipboard retrieval by another recipient.
+
+An active incremental transfer retains its original
+representation across native publication replacement.
+
+Completed transfers release obsolete representations.
+
+Requestor destruction releases abandoned transfers.
+
+A live but inactive requestor releases its retained
+transfer resources after the configured inactivity
+interval without requiring client destruction.
+
+Provider-mode CPU ticks, context switches, thread
+count and proportional memory are independently
+measured after active transfer completion.
+
+Native clearing releases the final retained
+representation.
+
+The tests use private native storage and an
+isolated Xvfb server.
+
+No runtime implementation changes are required
+by this qualification.
+
+Outgoing incremental transport is accepted within
+the tested scope.
+
+Incoming acquisition, full bidirectional race
+handling, conventional clipboard manager integration
+and historical observation acceptance remain open.

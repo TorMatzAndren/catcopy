@@ -350,6 +350,241 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Incremental transfers preserve native publication")
 
+        from controlled_requestor import Requestor
+
+        proc = Path("/proc") / str(provider.pid)
+
+        def retained_files():
+            files = []
+
+            for descriptor in (
+                proc / "fd"
+            ).iterdir():
+                try:
+                    destination = os.readlink(
+                        descriptor
+                    )
+
+                    if (
+                        str(store) in destination
+                        and "(deleted)" in destination
+                    ):
+                        files.append(destination)
+
+                except FileNotFoundError:
+                    pass
+
+            return sorted(files)
+
+        def eventually(predicate, timeout=5):
+            deadline = time.monotonic() + timeout
+
+            while not predicate():
+                assert provider.poll() is None
+
+                if time.monotonic() >= deadline:
+                    raise AssertionError(
+                        "Expected resource state not reached"
+                    )
+
+                time.sleep(0.01)
+
+        publish(
+            large_binary,
+            "application/octet-stream",
+        )
+
+        eventually(
+            lambda: len(retained_files()) == 1
+        )
+
+        # A paused recipient must not prevent
+        # other independent clients from pasting.
+        with Requestor(display) as slow:
+            assert slow.begin() == len(large_binary)
+
+            first = slow.next_chunk()
+
+            assert first == large_binary[:len(first)]
+            assert 0 < len(first) <= 64 * 1024
+
+            eventually(
+                lambda: len(retained_files()) == 2
+            )
+
+            assert paste(
+                "application/octet-stream"
+            ) == large_binary
+
+            print("PASS: Paused requestor does not block another recipient")
+
+            replacement = b"new native publication"
+
+            publish(replacement)
+
+            assert paste("UTF8_STRING") == replacement
+
+            assert command(
+                native, "--paste"
+            ) == replacement
+
+            assert len(retained_files()) == 2
+
+            assert slow.finish(
+                prefix=first
+            ) == large_binary
+
+            print("PASS: Active transfer survives native replacement")
+
+            eventually(
+                lambda: len(retained_files()) == 1
+            )
+
+            print("PASS: Completed transfer releases obsolete representation")
+
+        publish(
+            large_binary,
+            "application/octet-stream",
+        )
+
+        with Requestor(display) as abandoned:
+            assert (
+                abandoned.begin()
+                == len(large_binary)
+            )
+
+            eventually(
+                lambda: len(retained_files()) == 2
+            )
+
+            publish(b"requestor destruction fixture")
+
+            assert len(retained_files()) == 2
+
+        eventually(
+            lambda: len(retained_files()) == 1
+        )
+
+        print("PASS: Requestor destruction releases abandoned representation")
+
+        publish(
+            large_binary,
+            "application/octet-stream",
+        )
+
+        with Requestor(display) as stalled:
+            assert (
+                stalled.begin()
+                == len(large_binary)
+            )
+
+            eventually(
+                lambda: len(retained_files()) == 2
+            )
+
+            started = time.monotonic()
+
+            publish(b"inactivity expiry fixture")
+
+            assert paste("UTF8_STRING") == (
+                b"inactivity expiry fixture"
+            )
+
+            assert len(retained_files()) == 2
+
+            # Leave the requestor alive but inactive.
+            # The provider must release the old
+            # representation without client destruction.
+            eventually(
+                lambda: len(retained_files()) == 1,
+                timeout=35,
+            )
+
+            elapsed = time.monotonic() - started
+
+            assert elapsed >= 28
+
+            print(
+                "Abandoned transfer released after:",
+                f"{elapsed:.3f} s",
+            )
+
+            print("PASS: Inactivity expiry releases stalled transfer")
+
+        def resource_sample():
+            stat = (
+                proc / "stat"
+            ).read_text()
+
+            fields = stat.rsplit(")", 1)[1].split()
+
+            cpu = (
+                int(fields[11])
+                + int(fields[12])
+            )
+
+            status = {}
+
+            for line in (
+                proc / "status"
+            ).read_text().splitlines():
+                key, _, value = line.partition(":")
+
+                status[key] = value.strip()
+
+            switches = (
+                int(status["voluntary_ctxt_switches"])
+                + int(status["nonvoluntary_ctxt_switches"])
+            )
+
+            return cpu, switches, status
+
+        time.sleep(0.1)
+
+        before_cpu, before_switches, _ = (
+            resource_sample()
+        )
+
+        time.sleep(3)
+
+        after_cpu, after_switches, status = (
+            resource_sample()
+        )
+
+        print(
+            "Provider idle CPU ticks:",
+            after_cpu - before_cpu,
+        )
+
+        print(
+            "Provider idle context switches:",
+            after_switches - before_switches,
+        )
+
+        print(
+            "Provider threads:",
+            status["Threads"],
+        )
+
+        print(
+            "Provider RSS:",
+            status["VmRSS"],
+        )
+
+        assert after_cpu == before_cpu
+        assert after_switches == before_switches
+        assert status["Threads"] == "1"
+
+        for line in (
+            proc / "smaps_rollup"
+        ).read_text().splitlines():
+            if line.startswith(
+                ("Pss:", "Private_Dirty:")
+            ):
+                print("Provider", line)
+
+        print("PASS: Active clipboard provider has no observed periodic wakeups")
+
         publish(b"provider remains responsive")
 
         assert paste("UTF8_STRING") == (
@@ -376,6 +611,13 @@ with tempfile.TemporaryDirectory(
         )
 
         assert not list(store.iterdir())
+
+        eventually(
+            lambda: not retained_files()
+        )
+
+        print("PASS: Clearing releases final retained representation")
+
 
         print("PASS: Native clear releases conventional ownership")
 
