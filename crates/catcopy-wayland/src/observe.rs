@@ -5,6 +5,16 @@
 //! and no clipboard ownership is modified.
 
 use crate::capabilities::{Negotiated, Protocol};
+use crate::publication::Publication;
+use crate::scheduler::Scheduler;
+
+use catcopy_store::{SelectionEvent, StoreDirectory};
+use catcopy_wayland::outgoing::Transfer;
+use rustix::event::{PollFd, PollFlags, poll};
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+use wayland_protocols::ext::data_control::v1::client::ext_data_control_source_v1 as ext_source;
+use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_source_v1 as wlr_source;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -71,6 +81,7 @@ pub struct State {
     selected_manager: Option<u32>,
     finished: bool,
     failure: Option<String>,
+    scheduler: Scheduler,
 }
 
 impl State {
@@ -85,6 +96,7 @@ impl State {
             selected_manager: None,
             finished: false,
             failure: None,
+            scheduler: Scheduler::default(),
         }
     }
 
@@ -322,6 +334,7 @@ pub fn run(
     globals: GlobalList,
     mut queue: EventQueue<State>,
     negotiated: Negotiated,
+    provide: bool,
 ) -> Result<()> {
     let mut state = State::new();
 
@@ -377,6 +390,10 @@ pub fn run(
             return Err("Initial clipboard selection missing".into());
         }
 
+        if provide {
+            return provide_loop(&connection, &manager, &device, &mut queue, &mut state);
+        }
+
         state.emit("ready");
 
         state.check()?;
@@ -409,4 +426,217 @@ pub fn run(
     let _ = connection.flush();
 
     result
+}
+
+fn open_store() -> io::Result<StoreDirectory> {
+    match std::env::var_os("CATCOPY_STORE") {
+        Some(path) => StoreDirectory::open(PathBuf::from(path)),
+
+        None => StoreDirectory::open_default(),
+    }
+}
+
+fn send_representation(state: &mut State, publication: &Publication, media: &str, fd: OwnedFd) {
+    match publication.reader(media) {
+        Ok(Some(reader)) => match Transfer::new(reader, fd) {
+            Ok(transfer) => {
+                state.scheduler.admit(transfer);
+            }
+
+            Err(error) => {
+                eprintln!("catcopy-wayland: transfer setup: {error}",);
+            }
+        },
+
+        Ok(None) => {}
+
+        Err(error) => {
+            eprintln!("catcopy-wayland: retained reader: {error}",);
+        }
+    }
+}
+
+macro_rules! source_dispatch {
+    ($module:ident, $source:ident) => {
+        impl Dispatch<$module::$source, Publication> for State {
+            fn event(
+                state: &mut Self,
+                source: &$module::$source,
+                event: $module::Event,
+                publication: &Publication,
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                match event {
+                    $module::Event::Send { mime_type, fd } => {
+                        send_representation(state, publication, &mime_type, fd);
+                    }
+
+                    $module::Event::Cancelled => {
+                        source.destroy();
+                    }
+
+                    _ => {}
+                }
+            }
+        }
+    };
+}
+
+source_dispatch!(ext_source, ExtDataControlSourceV1);
+
+source_dispatch!(wlr_source, ZwlrDataControlSourceV1);
+
+fn publish(
+    manager: &Manager,
+    device: &Device,
+    handle: &QueueHandle<State>,
+    store: &StoreDirectory,
+    clear: bool,
+) -> Result<()> {
+    let Some(publication) = Publication::prepare(store)? else {
+        if clear {
+            match device {
+                Device::Ext(device) => {
+                    device.set_selection(None);
+                }
+
+                Device::Wlr(device) => {
+                    device.set_selection(None);
+                }
+            }
+        }
+
+        return Ok(());
+    };
+
+    let id = publication.id;
+
+    let types: Vec<String> = publication.types().map(str::to_owned).collect();
+
+    match (manager, device) {
+        (Manager::Ext(manager), Device::Ext(device)) => {
+            let source = manager.create_data_source(handle, publication);
+
+            for media in types {
+                source.offer(media);
+            }
+
+            device.set_selection(Some(&source));
+        }
+
+        (Manager::Wlr(manager), Device::Wlr(device)) => {
+            let source = manager.create_data_source(handle, publication);
+
+            for media in types {
+                source.offer(media);
+            }
+
+            device.set_selection(Some(&source));
+        }
+
+        _ => {
+            return Err("Mismatched Wayland protocol objects".into());
+        }
+    }
+
+    println!("published {id}");
+
+    Ok(())
+}
+
+fn provide_loop(
+    connection: &Connection,
+    manager: &Manager,
+    device: &Device,
+    queue: &mut EventQueue<State>,
+    state: &mut State,
+) -> Result<()> {
+    let store = open_store()?;
+
+    // Subscribe before reading the initial publication.
+    let mut subscription = store.subscribe_selection("clipboard")?;
+
+    let handle = queue.handle();
+
+    publish(manager, device, &handle, &store, false)?;
+
+    connection.flush()?;
+
+    state.emit("ready");
+    state.check()?;
+
+    loop {
+        queue.dispatch_pending(state)?;
+
+        state.check()?;
+
+        let events = subscription.drain()?;
+
+        if events.contains(&SelectionEvent::Invalidated) {
+            return Err("Native selection subscription invalidated".into());
+        }
+
+        if !events.is_empty() {
+            publish(manager, device, &handle, &store, true)?;
+        }
+
+        state.scheduler.expire();
+
+        connection.flush()?;
+
+        // Synchronize the socket-read boundary before
+        // entering the multi-descriptor kernel wait.
+        let Some(guard) = connection.prepare_read() else {
+            continue;
+        };
+
+        let (wayland_ready, transfer_ready) = {
+            let mut descriptors = vec![
+                PollFd::new(connection, PollFlags::IN),
+                PollFd::new(&subscription, PollFlags::IN),
+            ];
+
+            descriptors.extend(state.scheduler.descriptors());
+
+            let timeout = state.scheduler.timeout();
+
+            match poll(&mut descriptors, timeout.as_ref()) {
+                Ok(_) => {}
+
+                Err(rustix::io::Errno::INTR) => {
+                    continue;
+                }
+
+                Err(error) => {
+                    return Err(error.into());
+                }
+            }
+
+            for descriptor in &descriptors[..2] {
+                if descriptor
+                    .revents()
+                    .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
+                {
+                    return Err("Wayland provider event source disconnected".into());
+                }
+            }
+
+            (
+                descriptors[0].revents().contains(PollFlags::IN),
+                descriptors[2..]
+                    .iter()
+                    .map(PollFd::revents)
+                    .collect::<Vec<_>>(),
+            )
+        };
+
+        if wayland_ready {
+            guard.read()?;
+        } else {
+            drop(guard);
+        }
+
+        state.scheduler.advance(&transfer_ready);
+    }
 }

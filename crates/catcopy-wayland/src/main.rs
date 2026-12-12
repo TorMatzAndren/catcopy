@@ -7,6 +7,8 @@
 
 mod capabilities;
 mod observe;
+mod publication;
+mod scheduler;
 
 use capabilities::{Capabilities, EXT, Global, SEAT, WLR};
 
@@ -20,7 +22,7 @@ use wayland_protocols::ext::data_control::v1::client::ext_data_control_manager_v
 
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1;
 
-fn connect(observe: bool) -> Result<(), Box<dyn Error>> {
+fn connect(observe: bool, provide: bool) -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
 
     let (globals, queue) = registry_queue_init::<observe::State>(&connection)?;
@@ -70,8 +72,8 @@ fn connect(observe: bool) -> Result<(), Box<dyn Error>> {
 
     let negotiated = capabilities.negotiate()?;
 
-    if observe {
-        return observe::run(connection, globals, queue, negotiated);
+    if observe || provide {
+        return observe::run(connection, globals, queue, negotiated, provide);
     }
 
     println!("protocol={}", negotiated.protocol.as_str());
@@ -93,14 +95,16 @@ fn run() -> Result<(), Box<dyn Error>> {
             Ok(())
         }
 
-        [argument] if argument == "--probe" => connect(false),
+        [argument] if argument == "--probe" => connect(false, false),
 
-        [argument] if argument == "--observe" => connect(true),
+        [argument] if argument == "--observe" => connect(true, false),
+
+        [argument] if argument == "--provide" => connect(false, true),
 
         [argument] if argument == "--help" || argument == "-h" => {
             println!(
                 "Usage: catcopy-wayland \
-                 --probe | --observe | --version | --help"
+                 --probe | --observe | --provide | --version | --help"
             );
 
             Ok(())

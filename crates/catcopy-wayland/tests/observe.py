@@ -468,15 +468,33 @@ with tempfile.TemporaryDirectory(
 
             assert unmount, "FUSE cleanup utility unavailable"
 
-            subprocess.run(
+            result = subprocess.run(
                 [unmount, "-uz", str(mount)],
                 timeout=5,
-                check=True,
+                capture_output=True,
             )
 
-            assert not mounted()
+            # The portal may independently unmount
+            # between the initial check and fusermount.
+            # Actual mount absence is authoritative.
+            deadline = time.monotonic() + 3
 
-            print("PASS: Fixture document mount released")
+            while mounted():
+                assert time.monotonic() < deadline, (
+                    result.returncode,
+                    result.stderr,
+                )
+                time.sleep(0.02)
+
+            if result.returncode != 0:
+                print(
+                    "PASS: Fixture mount disappeared "
+                    "during cleanup"
+                )
+            else:
+                print(
+                    "PASS: Fixture document mount released"
+                )
 
         print("===== OBSERVER DIAGNOSTICS =====")
 

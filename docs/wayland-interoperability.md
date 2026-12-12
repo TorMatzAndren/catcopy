@@ -191,3 +191,82 @@ resource admission and actual Wayland interoperability
 remain the next integration boundary.
 
 No existing native or X11 consumer has changed.
+
+## CC1-11C.2B — Native outgoing publication
+
+The optional --provide operation exposes exact native
+MIME representations through the negotiated Wayland
+data-control protocol.
+
+Source objects retain positional representation readers.
+Send events adopt recipient descriptors and schedule
+bounded nonblocking transfers.
+
+One event loop integrates Wayland socket readiness,
+native selection notifications and outgoing descriptors.
+
+No complete intermediate payload representation is
+created by the provider.
+
+External graphical selections are not imported.
+Subsequent native publications may reclaim ownership.
+Native clear propagates to the graphical clipboard.
+
+Private publications are explicitly rejected until
+graphical history-exclusion indications are qualified.
+The native private publication remains intact.
+
+The provisional scheduler admits 64 concurrent transfers
+and expires transfers after 30 seconds without progress.
+These are resource and liveness policies, not payload
+size limits.
+
+Initial actual KWin acceptance passed every functional
+assertion. Fixture cleanup encountered a race between
+mount discovery and independent portal unmounting.
+
+CC1-11C.2B-R1 corrects both retained fixtures without
+modifying the Rust provider implementation.
+Actual mount absence is the authoritative cleanup result.
+
+### Initial functional measurements
+
+TMW, isolated KWin 6.3.6, WLR data-control v2:
+- 16 MiB transfer: 44.063 ms
+- Effective end-to-end throughput: approximately 363.1 MiB/s
+- PSS: 953 KiB
+- RSS: 2656 KiB
+- Private dirty memory: 944 KiB
+- Threads: 1
+- Observed idle CPU ticks: 0
+- Observed idle context switches: 0
+
+These are individual end-to-end measurements, not
+statistical throughput benchmarks.
+
+### Repeated qualification measurements
+
+- PASS: Exact outgoing binary 0 bytes, 0.002309s
+- PASS: Exact outgoing binary 65536 bytes, 0.002194s
+- PASS: Exact outgoing binary 16777216 bytes, 0.043795s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2660 kB
+- Pss:                 969 kB
+- Private_Dirty:       960 kB
+- Effective 16 MiB throughput: 365.34 MiB/s
+
+### Remaining qualification boundaries
+
+Exact stored MIME types are supported. Text aliases,
+graphical privacy indications, EXT compositor testing,
+actual stalled-recipient scheduling, compositor socket
+backpressure and production diagnostic output policy
+remain outstanding.
+
+Incoming acquisition and bidirectional synchronization
+are not implemented by this checkpoint.
+
+Existing native CLI and X11 implementations remain
+unchanged. No production deployment has occurred.
