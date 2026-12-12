@@ -690,8 +690,6 @@ fn transfer_loop(
 
     if provide && (!synchronize || state.clipboard.is_none()) {
         publish(manager, device, &handle, &store, false, state)?;
-
-        connection.flush()?;
     }
 
     state.emit("ready");
@@ -831,7 +829,7 @@ fn transfer_loop(
 
         state.scheduler.expire();
 
-        connection.flush()?;
+        let write_pending = crate::transport::flush_pending(connection)?;
 
         let Some(guard) = connection.prepare_read() else {
             continue;
@@ -839,7 +837,7 @@ fn transfer_loop(
 
         let (wayland_ready, native_ready, incoming_ready, outgoing_ready) = {
             let mut descriptors = vec![
-                PollFd::new(connection, PollFlags::IN),
+                PollFd::new(connection, crate::transport::socket_interest(write_pending)),
                 PollFd::new(&subscription, PollFlags::IN),
             ];
 
@@ -907,7 +905,7 @@ fn transfer_loop(
         };
 
         if wayland_ready {
-            guard.read()?;
+            crate::transport::read_result(guard.read())?;
         } else {
             drop(guard);
         }

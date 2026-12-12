@@ -784,3 +784,57 @@ qualified behavior.
 - RSS: 2732 kB
 - Pss:                 674 kB
 - Private_Dirty:       312 kB
+
+## CC1-11G.2A — Recoverable nonblocking transport
+
+The pinned Wayland backend explicitly distinguishes
+recoverable WouldBlock errors from terminal connection
+and protocol failures.
+
+The shared transfer scheduler monitors socket
+writability when flushing encounters backpressure.
+
+Successful flushing restores ordinary read-only socket
+interest. No periodic retry timer, additional thread
+or resident service is introduced.
+
+An advisory readable notification followed by an empty
+nonblocking read is recoverable.
+
+Terminal connection errors remain terminal.
+
+A real Unix socket pair exercises the pinned backend's
+outgoing request buffering and actual kernel backpressure.
+All submitted synchronization requests are recovered
+and verified at the wire-byte boundary.
+
+Const-generic request decoding explicitly rejects
+trailing bytes and duplicate request identities.
+
+This establishes actual backend flush recovery, not
+arbitrary compositor behavior under sustained overload.
+
+Existing KWin observation, provider, acquisition,
+interruption, unified synchronization and historical
+delivery acceptance remain operational.
+
+No native storage, privacy, ownership or payload
+transfer implementation is modified.
+
+Startup registry negotiation and initial protocol
+roundtrip behavior retain their existing contract.
+
+Concurrent native publication preparation and
+bidirectional interruption are separate reliability
+qualification boundaries.
+
+The initial candidate was rejected by strict Clippy
+qualification. R1 corrects test wire decoding without
+suppressing warnings or modifying runtime semantics.
+
+### Actual transport acceptance
+
+Actual backend reached WouldBlock after 
+279 submitted sync requests
+PASS: All 279 queued requests 
+recovered exactly (3348 bytes)

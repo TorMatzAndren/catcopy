@@ -12,6 +12,7 @@ mod ownership;
 mod privacy;
 mod publication;
 mod scheduler;
+mod transport;
 
 use capabilities::{Capabilities, EXT, Global, SEAT, WLR};
 
