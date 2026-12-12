@@ -816,3 +816,42 @@ Graphical propagation and canonical end-to-end privacy
 qualification remain outstanding.
 
 Production activation remains outstanding.
+
+## X11 publication privacy indications
+
+The optional X11 adapter reads publication history
+eligibility from the retained native snapshot.
+
+Private native publications advertise:
+
+    _JARRI_CATCOPY_PRIVATE
+    application/x-kde-passwordManagerHint
+
+The corresponding values are exclude and secret.
+
+Ordinary publications do not advertise these targets.
+
+Incoming advertised privacy indications conservatively
+select HistoryPolicy::Exclude.
+
+Privacy indications are protocol metadata rather
+than ordinary native payload representations.
+
+Conditional graphical acquisition forwards the
+resulting history policy to native publication.
+
+The policy remains publication-scoped. Identical
+content deliberately copied again without a privacy
+indication is not automatically excluded.
+
+These hints are advisory and unauthenticated.
+Independent clipboard applications may ignore them.
+
+Acceptance uses an isolated Xvfb server and actual
+compiled CatCopy native and X11 executables.
+
+Privacy across lost indications, ambiguous startup
+reconciliation and clipboard-manager handoffs
+requires further qualification.
+
+Production activation remains outstanding.

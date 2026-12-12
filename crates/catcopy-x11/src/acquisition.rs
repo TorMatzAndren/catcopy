@@ -8,7 +8,7 @@
 use crate::Result;
 
 use catcopy_core::{MediaType, PayloadId, inspect_stream};
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use rustix::fs::{Mode, OFlags, fchmod, openat};
 
@@ -66,6 +66,7 @@ struct Capture {
     timestamp: u32,
     manager: Window,
     persistence_candidate: bool,
+    history: HistoryPolicy,
     phase: Phase,
     remaining: VecDeque<Target>,
     completed: Vec<(MediaType, File)>,
@@ -222,6 +223,7 @@ impl Acquisition {
             timestamp,
             manager,
             persistence_candidate,
+            history: HistoryPolicy::Configured,
             phase: Phase::Targets,
             remaining: VecDeque::new(),
             completed: Vec::new(),
@@ -273,11 +275,21 @@ impl Acquisition {
         Ok(false)
     }
 
-    fn discover(&self, connection: &RustConnection, atoms: Vec<Atom>) -> Result<VecDeque<Target>> {
+    fn discover(
+        &self,
+        connection: &RustConnection,
+        atoms: Vec<Atom>,
+        history: &mut HistoryPolicy,
+    ) -> Result<VecDeque<Target>> {
         let mut candidates = Vec::new();
 
         for atom in atoms {
             let reply = connection.get_atom_name(atom)?.reply()?;
+
+            if crate::privacy::is_hint(&reply.name) {
+                *history = HistoryPolicy::Exclude;
+                continue;
+            }
 
             let Ok(name) = std::str::from_utf8(&reply.name) else {
                 continue;
@@ -339,6 +351,12 @@ impl Acquisition {
         };
 
         if snapshot.id() != expected {
+            return Ok(false);
+        }
+
+        if capture.history == HistoryPolicy::Exclude
+            && snapshot.history_policy()? != HistoryPolicy::Exclude
+        {
             return Ok(false);
         }
 
@@ -443,9 +461,12 @@ impl Acquisition {
             return Ok(());
         }
 
-        if let Some(index) =
-            store.copy_bundle_if("clipboard", capture.expected, capture.completed)?
-        {
+        if let Some(index) = store.copy_bundle_if_with_history(
+            "clipboard",
+            capture.expected,
+            capture.completed,
+            capture.history,
+        )? {
             self.imported = Some(index.id);
 
             self.provenance = Some(Provenance {
@@ -588,7 +609,7 @@ impl Acquisition {
                         .ok_or("Invalid TARGETS representation")?
                         .collect();
 
-                    capture.remaining = self.discover(connection, atoms)?;
+                    capture.remaining = self.discover(connection, atoms, &mut capture.history)?;
 
                     self.next(connection, store, capture)
                 }

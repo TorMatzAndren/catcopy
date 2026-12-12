@@ -5,7 +5,7 @@
 
 use crate::{Result, incremental::Transfers, provider::Publication};
 
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use std::io;
 
@@ -27,6 +27,8 @@ pub struct Owner {
     clipboard: Atom,
     targets: Atom,
     timestamp: Atom,
+    native_privacy: Atom,
+    kde_privacy: Atom,
     clock: Atom,
 
     acquired_at: u32,
@@ -55,6 +57,8 @@ impl Owner {
             clipboard,
             targets: intern(b"TARGETS")?,
             timestamp: intern(b"TIMESTAMP")?,
+            native_privacy: intern(crate::privacy::NATIVE_HINT)?,
+            kde_privacy: intern(crate::privacy::KDE_HINT)?,
             clock: intern(b"_CATCOPY_SERVER_TIME")?,
 
             acquired_at: 0,
@@ -328,10 +332,16 @@ impl Owner {
         {
             let result: Result<bool> = (|| {
                 if request.target == self.targets {
-                    let targets: Vec<_> = [self.targets, self.timestamp]
+                    let mut targets: Vec<_> = [self.targets, self.timestamp]
                         .into_iter()
-                        .chain(publication.targets())
+                        .chain(publication.targets().filter(|target| {
+                            *target != self.native_privacy && *target != self.kde_privacy
+                        }))
                         .collect();
+
+                    if publication.history == HistoryPolicy::Exclude {
+                        targets.extend([self.native_privacy, self.kde_privacy]);
+                    }
 
                     connection
                         .change_property32(
@@ -340,6 +350,30 @@ impl Owner {
                             property,
                             AtomEnum::ATOM,
                             &targets,
+                        )?
+                        .check()?;
+
+                    return Ok(true);
+                }
+
+                if request.target == self.native_privacy || request.target == self.kde_privacy {
+                    if publication.history != HistoryPolicy::Exclude {
+                        return Ok(false);
+                    }
+
+                    let value: &[u8] = if request.target == self.kde_privacy {
+                        b"secret"
+                    } else {
+                        b"exclude"
+                    };
+
+                    connection
+                        .change_property8(
+                            PropMode::REPLACE,
+                            request.requestor,
+                            property,
+                            request.target,
+                            value,
                         )?
                         .check()?;
 

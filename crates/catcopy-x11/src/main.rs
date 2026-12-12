@@ -8,6 +8,7 @@
 mod acquisition;
 mod incremental;
 mod owner;
+mod privacy;
 mod provider;
 
 use catcopy_store::{SelectionEvent, SelectionSubscription, StoreDirectory};

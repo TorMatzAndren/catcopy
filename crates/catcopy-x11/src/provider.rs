@@ -4,7 +4,7 @@
 //! of subsequent native selection replacement.
 
 use catcopy_core::{MediaType, PayloadId};
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use rustix::fs::{Mode, OFlags, fchmod, openat};
 
@@ -28,6 +28,7 @@ pub struct Representation {
 
 pub struct Publication {
     pub id: PayloadId,
+    pub history: HistoryPolicy,
     representations: Vec<Representation>,
     targets: BTreeMap<Atom, usize>,
 }
@@ -108,12 +109,15 @@ impl Publication {
             Err(error) => return Err(error.into()),
         };
 
+        let history = snapshot.history_policy()?;
+
         let metadata = snapshot.metadata();
 
         let id = metadata.id;
 
         let mut publication = Self {
             id,
+            history,
             representations: Vec::new(),
             targets: BTreeMap::new(),
         };
