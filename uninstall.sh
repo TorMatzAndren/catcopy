@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREFIX="${PREFIX:-/usr/local}"
-BINDIR="$PREFIX/bin"
+echo "Remove native CatCopy packages using your package manager." >&2
+echo "Historical manual installations require separate inspection." >&2
 
-rm -f "$BINDIR/c" "$BINDIR/catcopy"
-
-echo "Removed:"
-echo "  $BINDIR/c"
-echo "  $BINDIR/catcopy"
+exit 1

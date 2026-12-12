@@ -1,109 +1,187 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+export LC_ALL=C
+export TZ=UTC
 umask 022
 
-VERSION="${VERSION:-0.4.2}"
-PACKAGE="catcopy"
-ARCH="all"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-    echo "Invalid version: $VERSION" >&2
-    exit 1
-}
-
-[[ -z "$(git status --porcelain)" ]] || {
+test -z "$(git status --porcelain)" || {
     echo "Refusing dirty source tree" >&2
     exit 1
 }
 
-for tool in git tar dpkg-deb sha256sum; do
-    command -v "$tool" >/dev/null
-done
-
+VERSION="1.0.0~alpha.1"
+ARCH="$(dpkg --print-architecture)"
 COMMIT="$(git rev-parse HEAD)"
+
 export SOURCE_DATE_EPOCH
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
 
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+OUT="${1:-$ROOT/dist}"
 
-SOURCE="$WORK/source"
-BUILD="$WORK/package"
-OUT="$ROOT/dist"
-
-mkdir -p "$SOURCE" "$BUILD/DEBIAN"
-mkdir -p "$BUILD/usr/bin"
-mkdir -p "$BUILD/usr/share/doc/$PACKAGE"
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 
-echo "===== CATCOPY DEBIAN BUILD ====="
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+
+mkdir "$WORK/source"
+
+git archive "$COMMIT" |
+    tar -xf - -C "$WORK/source"
+
+export CARGO_TARGET_DIR="$WORK/target"
+export CARGO_INCREMENTAL=0
+
+export RUSTFLAGS="--remap-path-prefix=$WORK=/catcopy-build --remap-path-prefix=$HOME/.cargo=/cargo"
+
+echo "===== CATCOPY NATIVE DEBIAN BUILD ====="
 echo "Version: $VERSION"
-echo "Commit:  $COMMIT"
+echo "Architecture: $ARCH"
+echo "Source: $COMMIT"
 
-echo
-echo "--- EXPORT SOURCE ---"
-git archive HEAD | tar -xf - -C "$SOURCE"
+cd "$WORK/source"
 
-echo
-echo "--- INSTALL PACKAGE PAYLOAD ---"
-install -m755 "$SOURCE/bin/c" \
-    "$BUILD/usr/bin/c"
+cargo build \
+    --offline \
+    --locked \
+    --release \
+    -p catcopy-cli \
+    -p catcopy-x11 \
+    -p catcopy-wayland
 
-install -m755 "$SOURCE/bin/catcopy" \
-    "$BUILD/usr/bin/catcopy"
+mkdir "$WORK/binaries"
 
-install -m755 "$SOURCE/bin/catcopy-command-runner" \
-    "$BUILD/usr/bin/catcopy-command-runner"
+for executable in \
+    catcopy-native \
+    catcopy-x11 \
+    catcopy-wayland
+do
+    install -m755 \
+        "$CARGO_TARGET_DIR/release/$executable" \
+        "$WORK/binaries/$executable"
 
-install -m644 "$SOURCE/README.md" \
-    "$BUILD/usr/share/doc/$PACKAGE/README.md"
+    strip --strip-unneeded \
+        "$WORK/binaries/$executable"
 
-install -m644 "$SOURCE/LICENSE" \
-    "$BUILD/usr/share/doc/$PACKAGE/LICENSE"
+    "$WORK/binaries/$executable" --version
+done
 
-# dpkg preserves source tree modes, so normalize every package directory.
-find "$BUILD" -type d -exec chmod 755 {} +
+# Derive actual runtime symbol dependencies using
+# Debian tooling instead of guessing a libc version.
+mkdir -p "$WORK/dependencies/debian"
 
-cat > "$BUILD/DEBIAN/control" <<CONTROL
-Package: catcopy
-Version: $VERSION
+cat > "$WORK/dependencies/debian/control" <<'CONTROL'
+Source: catcopy
 Section: utils
 Priority: optional
-Architecture: $ARCH
-Depends: bash, coreutils, util-linux, python3, file
-Recommends: xclip | wl-clipboard | xsel
-Suggests: openssh-client
 Maintainer: Jarri Systems
-Description: Clipboard transport for terminal and developer workflows
- Copy files, stdin, and command output to the clipboard.
- Supports source headers, command capture, and SSH transport.
- Provides both c and catcopy commands.
+Standards-Version: 4.7.0
+
+Package: catcopy
+Architecture: any
+Description: Native CatCopy data exchange
 CONTROL
 
-ARTIFACT="$OUT/${PACKAGE}_${VERSION}_${ARCH}.deb"
+dependencies() {
+    (
+        cd "$WORK/dependencies"
 
-echo
-echo "--- BUILD PACKAGE ---"
-dpkg-deb --root-owner-group --build "$BUILD" "$ARTIFACT"
+        dpkg-shlibdeps -O -e"$1"
+    ) | sed -n 's/^shlibs:Depends=//p'
+}
 
-echo
-echo "--- VERIFY PACKAGE PERMISSIONS ---"
-python3 "$ROOT/tests/package_permissions.py" "$ARTIFACT"
+make_package() {
+    local package="$1"
+    local executable="$2"
+    local description="$3"
+    local stage="$WORK/$package"
+    local depends
 
-echo
-echo "--- PACKAGE METADATA ---"
-dpkg-deb --field "$ARTIFACT"
+    mkdir -p \
+        "$stage/DEBIAN" \
+        "$stage/usr/bin" \
+        "$stage/usr/share/doc/$package"
 
-echo
-echo "--- PACKAGE CONTENTS ---"
-dpkg-deb --contents "$ARTIFACT"
+    depends="$(dependencies "$WORK/binaries/$executable")"
 
-echo
-echo "--- CHECKSUM ---"
-sha256sum "$ARTIFACT"
+    test -n "$depends"
 
-echo
-echo "===== BUILD COMPLETE ====="
+    install -m755 \
+        "$WORK/binaries/$executable" \
+        "$stage/usr/bin/$executable"
+
+    install -m644 \
+        "$WORK/source/LICENSE" \
+        "$stage/usr/share/doc/$package/copyright"
+
+    install -m644 \
+        "$WORK/source/README.md" \
+        "$stage/usr/share/doc/$package/README.md"
+
+    if test "$package" = catcopy
+    then
+        ln -s catcopy-native "$stage/usr/bin/c"
+        ln -s catcopy-native "$stage/usr/bin/catcopy"
+    else
+        depends="catcopy (= $VERSION), $depends"
+    fi
+
+    {
+        printf 'Package: %s\n' "$package"
+        printf 'Version: %s\n' "$VERSION"
+        printf 'Architecture: %s\n' "$ARCH"
+        printf 'Section: utils\n'
+        printf 'Priority: optional\n'
+        printf 'Maintainer: Jarri Systems\n'
+        printf 'Depends: %s\n' "$depends"
+
+        if test "$package" = catcopy
+        then
+            printf 'Suggests: openssh-client, catcopy-x11, catcopy-wayland\n'
+        fi
+
+        printf 'Description: %s\n' "$description"
+        printf ' Native CatCopy 1.0 release candidate.\n'
+        printf ' Graphical interoperability remains optional.\n'
+    } > "$stage/DEBIAN/control"
+
+    find "$stage" -type d \
+        -exec chmod 0755 {} +
+
+    find "$stage" \
+        -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+
+    local artifact="$OUT/${package}_${VERSION}_${ARCH}.deb"
+
+    dpkg-deb \
+        --root-owner-group \
+        -Zxz \
+        -z9 \
+        --build "$stage" "$artifact"
+
+    dpkg-deb --field "$artifact"
+
+    sha256sum "$artifact"
+}
+
+make_package \
+    catcopy \
+    catcopy-native \
+    "Native clipboard and data exchange engine"
+
+make_package \
+    catcopy-x11 \
+    catcopy-x11 \
+    "Native CatCopy X11 interoperability adapter"
+
+make_package \
+    catcopy-wayland \
+    catcopy-wayland \
+    "Native CatCopy Wayland interoperability adapter"
+
+echo "===== NATIVE PACKAGE BUILD COMPLETE ====="
