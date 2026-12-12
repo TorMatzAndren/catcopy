@@ -4,6 +4,7 @@ members = [
     "crates/catcopy-store",
     "crates/catcopy-cli",
     "crates/catcopy-x11",
+    "crates/catcopy-wayland",
 ]
 default-members = [
     "crates/catcopy-core",

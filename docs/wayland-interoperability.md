@@ -1,0 +1,86 @@
+# CatCopy native Wayland interoperability
+
+## Component boundary
+
+catcopy-wayland is an optional graphical protocol adapter.
+The native engine remains independent of graphical sessions.
+
+The user-facing c interface retains its established semantics.
+Graphical interoperability does not create another history store,
+application messaging system or mandatory native daemon.
+
+## Upstream protocol policy
+
+Prefer ext-data-control-v1 when available.
+Support wlr-data-control-unstable-v1 for existing compositors.
+The WLR protocol is deprecated by its retained upstream definition.
+
+Only one data-control protocol is selected per connection.
+Runtime negotiation does not imply runtime protocol fallback
+after a failed or partially completed publication.
+
+Both protocols are per-seat.
+Ambiguous multi-seat environments are rejected until explicit
+seat-selection support is implemented.
+
+The regular clipboard is the initial interoperability target.
+Primary selection must not implicitly enter clipboard history.
+
+## Dependency boundary
+
+wayland-client 0.31.15
+wayland-protocols 0.32.13
+wayland-protocols-wlr 0.3.12
+
+Use the native Rust backend rather than the system Wayland
+client library. Preserve existing native dependency identities.
+
+The Wayland adapter is not a default workspace member.
+
+## Qualified environment
+
+CC1-11A.2-R1 established an isolated KWin 6.3.6 virtual
+compositor on TMW without installing system packages.
+
+Actual registry:
+- One seat: seat0
+- WLR data-control version 2
+- EXT data-control unavailable
+
+Independent wl-copy and wl-paste transfers preserved exact
+UTF-8 and binary representations, including 16 MiB binary data.
+Selection clearing released the independent source.
+
+These are test-environment results, not CatCopy adapter
+transfer qualification.
+
+## CC1-11B.1
+
+Introduces the optional native component, registry discovery
+and deterministic protocol-version negotiation.
+
+The probe does not bind data devices, access clipboard payloads,
+modify selections, or open the native store.
+
+Protocol negotiation is tested independently of a compositor.
+Actual registry discovery is qualified against isolated KWin.
+
+EXT device binding and transfers remain unqualified.
+
+## Subsequent implementation requirements
+
+- One descriptor-driven event loop.
+- Nonblocking, bounded streaming transfers.
+- No periodic polling while idle.
+- Exact publication identity and MIME representation semantics.
+- Reuse native history and privacy primitives.
+- Conservative handling of ambiguous graphical reconciliation.
+- No global content-hash suppression of deliberate publications.
+- No concurrent competing X11 and Wayland synchronization
+  within a single graphical session.
+- Preserve the native clipboard on compositor failure.
+- Qualify actual interoperability and resource costs before
+  production deployment.
+
+Privacy indications communicate history exclusion, not
+authenticated source identity or clipboard access control.
