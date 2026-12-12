@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "catcopy-cli"
-version = "1.0.0-alpha.1"
+version = "1.0.0"
 dependencies = [
  "catcopy-core",
  "catcopy-store",
@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "catcopy-core"
-version = "1.0.0-alpha.1"
+version = "1.0.0"
 dependencies = [
  "getrandom",
  "sha2",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "catcopy-store"
-version = "1.0.0-alpha.1"
+version = "1.0.0"
 dependencies = [
  "catcopy-core",
  "rustix",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "catcopy-wayland"
-version = "1.0.0-alpha.1"
+version = "1.0.0"
 dependencies = [
  "catcopy-core",
  "catcopy-store",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "catcopy-x11"
-version = "1.0.0-alpha.1"
+version = "1.0.0"
 dependencies = [
  "catcopy-core",
  "catcopy-store",

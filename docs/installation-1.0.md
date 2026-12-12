@@ -47,13 +47,13 @@ timestamps.
 Install the native package using the local Debian
 package manager.
 
-For the current candidate:
+For the amd64 release:
 
-    sudo apt install ./catcopy_1.0.0~alpha.1_amd64.deb
+    sudo apt install ./catcopy_1.0.0_amd64.deb
 
 For X11, additionally install the matching adapter:
 
-    sudo apt install ./catcopy-x11_1.0.0~alpha.1_amd64.deb
+    sudo apt install ./catcopy-x11_1.0.0_amd64.deb
 
 For Wayland, use the matching Wayland package instead.
 

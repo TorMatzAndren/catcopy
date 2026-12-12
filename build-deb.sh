@@ -14,7 +14,7 @@ test -z "$(git status --porcelain)" || {
     exit 1
 }
 
-VERSION="1.0.0~alpha.1"
+VERSION="1.0.0"
 ARCH="$(dpkg --print-architecture)"
 COMMIT="$(git rev-parse HEAD)"
 
@@ -119,9 +119,37 @@ make_package() {
         "$WORK/source/LICENSE" \
         "$stage/usr/share/doc/$package/copyright"
 
-    install -m644 \
-        "$WORK/source/README.md" \
-        "$stage/usr/share/doc/$package/README.md"
+    if test "$package" = catcopy
+    then
+        install -m644 \
+            "$WORK/source/README.md" \
+            "$stage/usr/share/doc/$package/README.md"
+
+        install -m644 \
+            "$WORK/source/LICENSE" \
+            "$stage/usr/share/doc/$package/LICENSE"
+
+        install -m644 \
+            "$WORK/source/CHANGELOG.md" \
+            "$stage/usr/share/doc/$package/CHANGELOG.md"
+
+        mkdir -p "$stage/usr/share/doc/$package/docs"
+
+        for document in "$WORK/source"/docs/*.md
+        do
+            install -m644 "$document" \
+                "$stage/usr/share/doc/$package/docs/"
+        done
+    else
+        printf '%s\\n' \
+            "# $package" \
+            "" \
+            "Optional native graphical interoperability adapter." \
+            "" \
+            "See /usr/share/doc/catcopy/README.md" \
+            "and /usr/share/doc/catcopy/docs/." \
+            > "$stage/usr/share/doc/$package/README.md"
+    fi
 
     if test "$package" = catcopy
     then
@@ -146,7 +174,7 @@ make_package() {
         fi
 
         printf 'Description: %s\n' "$description"
-        printf ' Native CatCopy 1.0 release candidate.\n'
+        printf ' Native CatCopy 1.0 data exchange.\n'
         printf ' Graphical interoperability remains optional.\n'
     } > "$stage/DEBIAN/control"
 

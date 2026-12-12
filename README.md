@@ -9,11 +9,13 @@ CatCopy 1.0 separates native storage, optional graphical
 interoperability, historical delivery and explicitly
 addressed application data exchange.
 
-Current version: 1.0.0-alpha.1.
+Version: 1.0.0.
 
 The native implementation has been qualified in an
-actual production XFCE/X11 environment. Final 1.0.0
-release packaging and publication are being prepared.
+actual production XFCE/X11 environment.
+
+See the release qualification summary for measured
+candidate results and final release boundaries.
 
 The historical 0.4.x implementation remains documented
 in [the legacy README](docs/legacy-0.4-readme.md).

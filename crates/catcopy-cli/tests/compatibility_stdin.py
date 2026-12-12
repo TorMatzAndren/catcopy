@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory(
         "--help",
     ).stdout
 
-    assert b"catcopy 1.0.0-alpha.1" in invoke(
+    assert b"catcopy 1.0.0" in invoke(
         commands / "catcopy",
         "--version",
     ).stdout

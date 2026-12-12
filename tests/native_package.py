@@ -29,6 +29,21 @@ expected = {
     f"usr/share/doc/{name}/README.md": 0o644,
 }
 
+if name == "catcopy":
+    root = Path(__file__).resolve().parents[1]
+
+    expected.update({
+        "usr/share/doc/catcopy/LICENSE": 0o644,
+        "usr/share/doc/catcopy/CHANGELOG.md": 0o644,
+    })
+
+    for document in sorted(
+        (root / "docs").glob("*.md")
+    ):
+        expected[
+            f"usr/share/doc/catcopy/docs/{document.name}"
+        ] = 0o644
+
 links = (
     {
         "usr/bin/c": "catcopy-native",
