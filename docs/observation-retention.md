@@ -977,3 +977,49 @@ Canonical end-to-end Register acceptance remains
 outstanding.
 
 Production activation remains outstanding.
+
+## End-to-end historical privacy qualification
+
+Actual native CatCopy, the optional X11 adapter,
+ClipboardBytes NativeConsumer and the canonical
+Jarri Register implementation are qualified together
+using isolated storage and an isolated X server.
+
+Private publications are exercised during startup,
+live operation, mixed publication bursts, watcher
+interruption and subsequent recovery.
+
+Graphical qualification includes outgoing private
+native content, incoming KDE privacy indications,
+unmarked manager acquisition and TARGETS fallback.
+
+Ordinary deliberate republication of identical
+content remains eligible for historical retention.
+
+Acceptance independently verifies publication
+receipts, observations, publication provenance,
+content-object identities and physical stored bytes.
+
+Every expected ordinary observation is acknowledged
+and remains retrievable with exact payload bytes.
+
+No private publication identity may appear in the
+historical database.
+
+No content object may exist exclusively because of
+an excluded private publication.
+
+If identical content is deliberately published
+through an ordinary publication, its historical
+content object is legitimate.
+
+SQLite integrity and foreign-key validation pass.
+
+This contract does not prohibit independent explicit
+storage, including batch storage, external clipboard
+managers or ordinary republication of the same bytes.
+
+It is not a secure-erasure or confidentiality claim.
+
+Production databases and running desktop components
+are not used by the acceptance fixture.
