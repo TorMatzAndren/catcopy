@@ -940,3 +940,40 @@ Controlled unmarked manager takeover and failed
 TARGETS fallback remain separate acceptance boundaries.
 
 Production activation remains outstanding.
+
+## Controlled graphical reconciliation qualification
+
+An independent Xlib fixture deliberately acquires both
+CLIPBOARD_MANAGER and CLIPBOARD ownership without
+advertising the original private publication's hints.
+
+The unified adapter acquires the exact payload while
+excluding the ambiguous manager publication from
+history.
+
+A second controlled source refuses TARGETS discovery
+and provides UTF8_STRING directly.
+
+The fallback remains usable without historical
+retention.
+
+An ordinary subsequent source deliberately publishes
+the same content without privacy indications.
+
+That new publication follows configured history
+semantics.
+
+The qualification exercises actual X11 ownership,
+SelectionNotify replies, native conditional publication
+and inode-bound policy.
+
+No Rust implementation changes were required.
+
+Independent applications that disguise a private
+republication as an unrelated ordinary copy remain
+outside the advisory privacy guarantee.
+
+Canonical end-to-end Register acceptance remains
+outstanding.
+
+Production activation remains outstanding.
