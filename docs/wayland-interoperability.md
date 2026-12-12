@@ -84,3 +84,38 @@ EXT device binding and transfers remain unqualified.
 
 Privacy indications communicate history exclusion, not
 authenticated source identity or clipboard access control.
+
+## CC1-11B.2 — Read-only data-device observation
+
+Both EXT and WLR dispatchers feed one shared offer and
+selection lifecycle. Only the negotiated protocol is bound.
+
+The selected seat and manager are bound explicitly.
+Clipboard replacement destroys the previous offer.
+Primary selection remains independent of ordinary
+clipboard generations.
+
+The observer requests no payloads, modifies no selections,
+and does not open or mutate the native store.
+
+Selected seat removal, selected manager removal, device
+invalidation and compositor disconnection terminate observation.
+
+Actual KWin qualification covers initial empty selection,
+UTF-8 and binary offers, independent primary selection,
+32 consecutive replacements, clearing, descriptor stability,
+healthy idle operation and compositor loss.
+
+The initial acceptance fixture failed because mutable
+Python bytearrays were used as dictionary keys. A separate
+document portal FUSE mount complicated fixture cleanup.
+CC1-11B.2-R1 corrected both fixture problems without changing
+the Rust implementation.
+
+EXT dispatch is compiled but actual EXT compositor
+interoperability remains outstanding.
+
+This diagnostic observer is not yet a production
+synchronization service. Native subscription integration,
+nonblocking payload streaming, backpressure and production
+diagnostic policy remain subsequent implementation boundaries.

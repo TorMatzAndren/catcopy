@@ -6,6 +6,7 @@
 //! and protocol capability negotiation only.
 
 mod capabilities;
+mod observe;
 
 use capabilities::{Capabilities, EXT, Global, SEAT, WLR};
 
@@ -13,34 +14,16 @@ use std::error::Error;
 use std::io;
 use std::process::ExitCode;
 
-use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle,
-    globals::{GlobalListContents, registry_queue_init},
-    protocol::wl_registry,
-};
+use wayland_client::{Connection, Proxy, globals::registry_queue_init};
 
 use wayland_protocols::ext::data_control::v1::client::ext_data_control_manager_v1::ExtDataControlManagerV1;
 
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1;
 
-struct State;
-
-impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
-    fn event(
-        _: &mut Self,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-fn probe() -> Result<(), Box<dyn Error>> {
+fn connect(observe: bool) -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
 
-    let (globals, _queue) = registry_queue_init::<State>(&connection)?;
+    let (globals, queue) = registry_queue_init::<observe::State>(&connection)?;
 
     assert_eq!(EXT, ExtDataControlManagerV1::interface().name,);
 
@@ -87,6 +70,10 @@ fn probe() -> Result<(), Box<dyn Error>> {
 
     let negotiated = capabilities.negotiate()?;
 
+    if observe {
+        return observe::run(connection, globals, queue, negotiated);
+    }
+
     println!("protocol={}", negotiated.protocol.as_str());
     println!("manager_global={}", negotiated.manager.name);
     println!("manager_version={}", negotiated.manager.version);
@@ -106,12 +93,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             Ok(())
         }
 
-        [argument] if argument == "--probe" => probe(),
+        [argument] if argument == "--probe" => connect(false),
+
+        [argument] if argument == "--observe" => connect(true),
 
         [argument] if argument == "--help" || argument == "-h" => {
             println!(
                 "Usage: catcopy-wayland \
-                 --probe | --version | --help"
+                 --probe | --observe | --version | --help"
             );
 
             Ok(())
