@@ -10,7 +10,6 @@ use crate::Result;
 use catcopy_core::{MediaType, PayloadId};
 use catcopy_store::StoreDirectory;
 
-use rustix::event::Timespec;
 use rustix::fs::{Mode, OFlags, fchmod, openat};
 
 use std::collections::{BTreeSet, VecDeque};
@@ -209,27 +208,27 @@ impl Acquisition {
         Ok(())
     }
 
+    /// Returns true when the current native selection
+    /// originates from our own graphical acquisition.
+    ///
+    /// Retain the identity across repeated notifications.
+    /// Only a different native state invalidates it.
     pub fn native_changed(
         &mut self,
         connection: &RustConnection,
         store: &StoreDirectory,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let actual = current_id(store)?;
 
         if actual.is_some() && actual == self.imported {
-            self.imported = None;
-
-            return Ok(());
+            return Ok(true);
         }
 
         self.imported = None;
 
-        // An intervening observed native mutation
-        // invalidates asynchronous acquisition,
-        // including an absent-present-absent sequence.
         self.cancel(connection);
 
-        Ok(())
+        Ok(false)
     }
 
     fn discover(&self, connection: &RustConnection, atoms: Vec<Atom>) -> Result<VecDeque<Target>> {
@@ -665,6 +664,11 @@ impl Acquisition {
         }
     }
 
+    /// Absolute deadline for unified event arbitration.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.active.as_ref().map(|capture| capture.deadline)
+    }
+
     pub fn expire(&mut self, connection: &RustConnection) {
         if self
             .active
@@ -673,18 +677,5 @@ impl Acquisition {
         {
             self.cancel(connection);
         }
-    }
-
-    pub fn timeout(&self) -> Option<Timespec> {
-        let duration = self
-            .active
-            .as_ref()?
-            .deadline
-            .saturating_duration_since(Instant::now());
-
-        Some(Timespec {
-            tv_sec: duration.as_secs() as i64,
-            tv_nsec: duration.subsec_nanos() as _,
-        })
     }
 }

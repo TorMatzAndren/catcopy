@@ -354,3 +354,46 @@ remain outstanding.
 
 The independent Xlib source is test infrastructure,
 not a production dependency.
+
+## CC1-08B.5A–B: Unified synchronization
+
+    catcopy-x11 --sync
+
+Incoming and outgoing graphical transport share
+a single process and descriptor-driven event loop.
+
+Imported native publication identities are retained
+for as long as that native publication remains
+current, preventing immediate synchronization echoes.
+
+Both incoming and outgoing active transfer deadlines
+participate in the same event wait.
+
+With no active transfer, the adapter sleeps
+indefinitely until a descriptor becomes ready.
+
+Startup prefers existing graphical ownership.
+If no graphical owner exists, existing native
+content is exposed to X11.
+
+This is an explicit startup reconciliation policy,
+not a comparison of independent publication clocks.
+
+Acceptance covers native and graphical startup,
+alternating bidirectional publications, distinct
+identical copies, synchronization echo prevention,
+file references, exact 16 MiB binary transport,
+provider-owned clearing and unified idle efficiency.
+
+The existing outgoing lifetime acceptance is
+retained.
+
+Remaining qualification includes controlled races
+in unified mode, external-owner clearing policy,
+clipboard-manager takeovers, restart identity
+reconciliation and actual desktop integration.
+
+Canonical ClipboardBytes and Register history
+remain unchanged.
+
+No production installation is performed.

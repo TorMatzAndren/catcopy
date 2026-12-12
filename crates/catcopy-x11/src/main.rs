@@ -2,7 +2,7 @@
 
 //! Optional native CatCopy X11 interoperability.
 //!
-//! The native and X11 event sources share a
+//! Incoming and outgoing transport share one
 //! descriptor-driven event loop.
 
 mod acquisition;
@@ -10,12 +10,14 @@ mod incremental;
 mod owner;
 mod provider;
 
-use catcopy_store::{SelectionEvent, StoreDirectory};
-use rustix::event::{PollFd, PollFlags, poll};
+use catcopy_store::{SelectionEvent, SelectionSubscription, StoreDirectory};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use std::error::Error;
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use x11rb::{
     connection::{Connection, RequestConnection},
@@ -52,8 +54,14 @@ fn run() -> Result<()> {
 
         [argument] if argument == "--acquire" => observe(false, true),
 
+        [argument] if argument == "--sync" => observe(true, true),
+
         _ => {
-            println!("Usage: catcopy-x11 --observe | --provide | --acquire | --version");
+            println!(
+                "Usage: catcopy-x11 \
+                 --observe | --provide | \
+                 --acquire | --sync | --version"
+            );
 
             Ok(())
         }
@@ -74,6 +82,40 @@ fn emit(message: impl std::fmt::Display) -> io::Result<()> {
     writeln!(output, "{message}")?;
 
     output.flush()
+}
+
+fn drain_native(
+    connection: &RustConnection,
+    store: &StoreDirectory,
+    subscription: &mut SelectionSubscription,
+    owner: &mut Option<owner::Owner>,
+    acquisition: &mut Option<acquisition::Acquisition>,
+) -> Result<bool> {
+    let events = subscription.drain()?;
+
+    if events.is_empty() {
+        return Ok(false);
+    }
+
+    for event in events {
+        if event == SelectionEvent::Invalidated {
+            return Err("Native selection subscription invalidated".into());
+        }
+
+        emit(format_args!("native {}", event.as_str(),))?;
+    }
+
+    let imported = if let Some(acquisition) = acquisition.as_mut() {
+        acquisition.native_changed(connection, store)?
+    } else {
+        false
+    };
+
+    if !imported && let Some(owner) = owner.as_mut() {
+        owner.refresh(connection, store)?;
+    }
+
+    Ok(true)
 }
 
 fn observe(provide: bool, acquire: bool) -> Result<()> {
@@ -130,10 +172,6 @@ fn observe(provide: bool, acquire: bool) -> Result<()> {
         None
     };
 
-    if let Some(owner) = owner.as_mut() {
-        owner.refresh(&connection, &store)?;
-    }
-
     let mut acquisition = if acquire {
         Some(acquisition::Acquisition::new(
             &connection,
@@ -145,27 +183,81 @@ fn observe(provide: bool, acquire: bool) -> Result<()> {
         None
     };
 
+    // Unified startup prefers an existing graphical
+    // owner. Otherwise, expose existing native content.
+    //
+    // This is a startup reconciliation policy,
+    // not a cross-domain timestamp comparison.
+    let existing_owner = connection.get_selection_owner(clipboard)?.reply()?.owner;
+
+    if acquire && provide && existing_owner != x11rb::NONE {
+        if let Some(acquisition) = acquisition.as_mut() {
+            acquisition.start(&connection, &store, existing_owner, x11rb::CURRENT_TIME)?;
+        }
+    } else if let Some(owner) = owner.as_mut() {
+        owner.refresh(&connection, &store)?;
+    }
+
     connection.flush()?;
 
     emit("ready")?;
 
+    let mut queued_event = None;
+
     loop {
-        // Process already observed native mutations
-        // before completing external acquisitions.
-        if let Some(acquisition) = acquisition.as_mut() {
-            for event in subscription.drain()? {
-                if event == SelectionEvent::Invalidated {
-                    return Err("Native selection subscription invalidated".into());
+        drain_native(
+            &connection,
+            &store,
+            &mut subscription,
+            &mut owner,
+            &mut acquisition,
+        )?;
+
+        loop {
+            let event = match queued_event.take() {
+                Some(event) => Some(event),
+                None => connection.poll_for_event()?,
+            };
+
+            let Some(event) = event else {
+                break;
+            };
+            // Observe native changes before processing
+            // an external acquisition completion.
+            if acquire {
+                drain_native(
+                    &connection,
+                    &store,
+                    &mut subscription,
+                    &mut owner,
+                    &mut acquisition,
+                )?;
+            }
+
+            let mut self_notification = false;
+
+            if let Event::XfixesSelectionNotify(event) = &event
+                && event.selection == clipboard
+            {
+                self_notification = event.owner == window;
+
+                if provide && acquire && event.owner != window && event.owner != x11rb::NONE {
+                    let actual = connection.get_selection_owner(clipboard)?.reply()?.owner;
+
+                    if actual == event.owner
+                        && let Some(owner) = owner.as_mut()
+                    {
+                        owner.external_owner();
+                    }
                 }
 
-                acquisition.native_changed(&connection, &store)?;
-
-                emit(format_args!("native {}", event.as_str(),))?;
+                if self_notification && let Some(acquisition) = acquisition.as_mut() {
+                    acquisition.cancel(&connection);
+                }
             }
-        }
 
-        while let Some(event) = connection.poll_for_event()? {
-            if let Some(acquisition) = acquisition.as_mut()
+            if !self_notification
+                && let Some(acquisition) = acquisition.as_mut()
                 && let Err(error) = acquisition.handle(&connection, &store, &event)
             {
                 acquisition.cancel(&connection);
@@ -187,28 +279,13 @@ fn observe(provide: bool, acquire: bool) -> Result<()> {
             }
         }
 
-        let mut refresh = false;
-
-        for event in subscription.drain()? {
-            emit(format_args!("native {}", event.as_str(),))?;
-
-            if event == SelectionEvent::Invalidated {
-                return Err("Native selection subscription invalidated".into());
-            }
-
-            if let Some(acquisition) = acquisition.as_mut() {
-                acquisition.native_changed(&connection, &store)?;
-            }
-
-            refresh = true;
-        }
-
-        if refresh && let Some(owner) = owner.as_mut() {
-            owner.refresh(&connection, &store)?;
-
-            // Synchronous X11 replies can leave
-            // unrelated events in the client queue.
-            // Drain them before entering poll().
+        if drain_native(
+            &connection,
+            &store,
+            &mut subscription,
+            &mut owner,
+            &mut acquisition,
+        )? {
             continue;
         }
 
@@ -216,17 +293,42 @@ fn observe(provide: bool, acquire: bool) -> Result<()> {
             owner.expire_transfers(&connection);
         }
 
-        connection.flush()?;
-
         if let Some(acquisition) = acquisition.as_mut() {
             acquisition.expire(&connection);
         }
 
-        let timeout = if let Some(acquisition) = acquisition.as_ref() {
-            acquisition.timeout()
-        } else {
-            owner.as_ref().and_then(owner::Owner::timeout)
-        };
+        // The earliest active transfer deadline
+        // controls the wait. No active transfer
+        // means indefinite kernel sleep.
+        let deadline = [
+            owner.as_ref().and_then(owner::Owner::deadline),
+            acquisition
+                .as_ref()
+                .and_then(acquisition::Acquisition::deadline),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+
+        let timeout = deadline.map(|deadline| {
+            let duration = deadline.saturating_duration_since(Instant::now());
+
+            Timespec {
+                tv_sec: duration.as_secs() as i64,
+                tv_nsec: duration.subsec_nanos() as _,
+            }
+        });
+
+        connection.flush()?;
+
+        // Checked requests during expiry can queue
+        // X11 events. Preserve the existing queue
+        // draining discipline before blocking.
+        queued_event = connection.poll_for_event()?;
+
+        if queued_event.is_some() {
+            continue;
+        }
 
         let mut descriptors = [
             PollFd::new(connection.stream(), PollFlags::IN),

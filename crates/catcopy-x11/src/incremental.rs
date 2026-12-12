@@ -6,8 +6,6 @@
 
 use crate::Result;
 
-use rustix::event::Timespec;
-
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
@@ -256,18 +254,7 @@ impl Transfers {
         }
     }
 
-    pub fn timeout(&self) -> Option<Timespec> {
-        let deadline = self
-            .active
-            .values()
-            .map(|transfer| transfer.deadline)
-            .min()?;
-
-        let duration = deadline.saturating_duration_since(Instant::now());
-
-        Some(Timespec {
-            tv_sec: duration.as_secs() as i64,
-            tv_nsec: duration.subsec_nanos() as _,
-        })
+    pub fn deadline(&self) -> Option<Instant> {
+        self.active.values().map(|transfer| transfer.deadline).min()
     }
 }

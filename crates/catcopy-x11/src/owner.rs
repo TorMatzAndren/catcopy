@@ -218,8 +218,19 @@ impl Owner {
         self.transfers.expire(connection);
     }
 
-    pub fn timeout(&self) -> Option<rustix::event::Timespec> {
-        self.transfers.timeout()
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.transfers.deadline()
+    }
+
+    /// An external graphical publication supersedes
+    /// pending native ownership acquisition.
+    ///
+    /// Active outgoing transfers retain their original
+    /// representations independently.
+    pub fn external_owner(&mut self) {
+        self.pending = None;
+        self.publication = None;
+        self.clock_pending = false;
     }
 
     pub fn handle(
