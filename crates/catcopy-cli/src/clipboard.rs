@@ -230,12 +230,6 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         return Err(invalid("Privacy requires a copy operation"));
     }
 
-    // Until command-capture privacy is implemented,
-    // reject before executing a potentially sensitive command.
-    if private && command.is_some() {
-        return Err(invalid("Private command capture is not yet supported"));
-    }
-
     let history = if private {
         HistoryPolicy::Exclude
     } else {
@@ -321,6 +315,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     selection,
                     &command,
                     media_type.as_ref(),
+                    history,
                 );
             }
 

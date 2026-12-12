@@ -6,7 +6,7 @@
 use crate::command_capture::{CommandOutcome, exit_code, supervise, wait_child};
 
 use catcopy_core::PayloadKind;
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -20,7 +20,15 @@ pub fn run(
     stdout: bool,
     quiet: bool,
     remote_host: Option<&OsStr>,
+    history: HistoryPolicy,
 ) -> io::Result<()> {
+    if history == HistoryPolicy::Exclude && (remote_host.is_some() || stdout) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Private capture requires a local clipboard destination",
+        ));
+    }
+
     if let Some(host) = remote_host {
         crate::remote::validate_host(host)?;
 
@@ -115,7 +123,12 @@ pub fn run(
 
         output.flush()?;
     } else {
-        store.copy_selection("clipboard", &mut prepared, PayloadKind::Bytes)?;
+        store.copy_selection_with_history(
+            "clipboard",
+            &mut prepared,
+            PayloadKind::Bytes,
+            history,
+        )?;
     }
 
     if !quiet {

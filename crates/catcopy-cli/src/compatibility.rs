@@ -7,6 +7,7 @@
 //! independent of the user clipboard.
 
 use crate::file_capture::FileMode;
+use catcopy_store::HistoryPolicy;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Write};
@@ -116,7 +117,9 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     // Explicit native clipboard operations remain
     // accessible through either executable name.
-    if arguments.first().is_some_and(crate::clipboard::recognizes) {
+    let native_first = arguments.iter().find(|argument| *argument != "--private");
+
+    if native_first.is_some_and(crate::clipboard::recognizes) {
         return crate::clipboard::run(arguments);
     }
 
@@ -143,6 +146,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut command = None;
     let mut remote_host: Option<&OsString> = None;
     let mut skip_operand = false;
+    let mut private = false;
 
     for (index, argument) in arguments.iter().enumerate() {
         if skip_operand {
@@ -167,6 +171,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 command = Some(remaining);
 
                 break;
+            }
+
+            Some("--private") => {
+                if private {
+                    return Err(invalid("Duplicate privacy option"));
+                }
+
+                private = true;
             }
 
             Some("--to") => {
@@ -232,12 +244,25 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         .map(OsString::as_os_str)
         .filter(|host| !crate::remote::is_local_target(host));
 
+    if private && (remote_host.is_some() || destination == Some(Destination::Stdout)) {
+        return Err(invalid(
+            "Private capture requires a local clipboard destination",
+        ));
+    }
+
+    let history = if private {
+        HistoryPolicy::Exclude
+    } else {
+        HistoryPolicy::Configured
+    };
+
     if let Some(command) = command {
         return crate::compatibility_command::run(
             command,
             destination == Some(Destination::Stdout),
             status == StatusMode::Quiet,
             remote_host,
+            history,
         );
     }
 
@@ -248,6 +273,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             destination == Some(Destination::Stdout),
             status == StatusMode::Quiet,
             remote_host,
+            history,
         );
     }
 
@@ -285,7 +311,13 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
 
     match destination {
         Destination::Clipboard => {
-            crate::clipboard::run(&[OsString::from("--copy")])?;
+            let mut options = vec![OsString::from("--copy")];
+
+            if private {
+                options.push(OsString::from("--private"));
+            }
+
+            crate::clipboard::run(&options)?;
         }
 
         Destination::Stdout => {

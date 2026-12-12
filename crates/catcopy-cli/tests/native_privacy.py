@@ -236,23 +236,10 @@ with tempfile.TemporaryDirectory() as directory:
     ):
         native(*arguments, success=False)
 
-    marker = root / "unexpected-command-execution"
-
-    native(
-        "--copy",
-        "--private",
-        "--",
-        "/usr/bin/touch",
-        str(marker),
-        success=False,
-    )
-
-    assert not marker.exists()
     assert current() == previous
     assert pending() == previous_pending
 
     print("PASS: Invalid privacy combinations rejected")
-    print("PASS: Unsupported private command never executed")
     print("PASS: Existing clipboard and history preserved")
 
     print("===== PRIVATE PUBLICATION CONSUMPTION =====")

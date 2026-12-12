@@ -4,7 +4,7 @@
 use crate::file_source::FileSources;
 
 use catcopy_core::{MediaType, PayloadKind};
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Seek, SeekFrom, Write};
@@ -24,7 +24,15 @@ pub fn run(
     stdout: bool,
     quiet: bool,
     remote_host: Option<&OsStr>,
+    history: HistoryPolicy,
 ) -> io::Result<()> {
+    if history == HistoryPolicy::Exclude && (remote_host.is_some() || stdout) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Private capture requires a local clipboard destination",
+        ));
+    }
+
     if let Some(host) = remote_host {
         crate::remote::validate_host(host)?;
 
@@ -107,11 +115,12 @@ pub fn run(
 
         let media_type: MediaType = "text/uri-list".parse()?;
 
-        store.copy_typed_selection(
+        store.copy_typed_selection_with_history(
             "clipboard",
             &mut prepared,
             PayloadKind::FileReference,
             &media_type,
+            history,
         )?;
 
         if !quiet {
@@ -132,14 +141,20 @@ pub fn run(
         if text {
             let media_type: MediaType = "text/plain;charset=utf-8".parse()?;
 
-            store.copy_typed_selection(
+            store.copy_typed_selection_with_history(
                 "clipboard",
                 &mut prepared,
                 PayloadKind::Text,
                 &media_type,
+                history,
             )?;
         } else {
-            store.copy_selection("clipboard", &mut prepared, PayloadKind::Bytes)?;
+            store.copy_selection_with_history(
+                "clipboard",
+                &mut prepared,
+                PayloadKind::Bytes,
+                history,
+            )?;
         }
 
         if !quiet {

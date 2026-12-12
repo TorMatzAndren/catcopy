@@ -620,3 +620,41 @@ and graphical interoperability require additional
 privacy propagation qualification.
 
 Production activation remains outstanding.
+
+## Local compatibility and command privacy
+
+The --private modifier applies to local compatibility
+stdin capture, framed text files, file references
+and command capture.
+
+Native command capture also supports --private,
+including explicit MIME declarations.
+
+The existing HistoryPolicy::Exclude mechanism is
+propagated through each publication path.
+
+Native failed command capture preserves the previous
+selection.
+
+Compatibility failed command capture retains its
+existing partial-output publication semantics.
+Any resulting private publication is excluded
+from historical retention.
+
+Explicit local destination aliases preserve privacy.
+
+Private stdout, remote destinations and batch
+operations remain rejected at this checkpoint.
+
+Unsupported private command combinations must fail
+before the source command executes.
+
+The earlier restriction on native private command
+capture is superseded by this qualification.
+
+No global retention policy change occurs.
+
+Privacy remains history exclusion, not encryption
+or secure erasure.
+
+Graphical round-trip privacy remains outstanding.

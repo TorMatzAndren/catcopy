@@ -6,7 +6,7 @@
 
 use crate::process_lifecycle::ProcessOwnership;
 use catcopy_core::{MediaType, PayloadKind};
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use crate::cancellation::Cancellation;
 use crate::terminal_ownership::TerminalOwnership;
@@ -109,6 +109,7 @@ pub fn run(
     selection: &str,
     arguments: &[OsString],
     media_type: Option<&MediaType>,
+    history: HistoryPolicy,
 ) -> io::Result<()> {
     let (program, arguments) = arguments
         .split_first()
@@ -125,9 +126,12 @@ pub fn run(
     let outcome = supervise(command, |child, cancellation, pidfd, reaped| {
         capture(
             store,
-            selection,
+            CapturePublication {
+                selection,
+                media_type,
+                history,
+            },
             child,
-            media_type,
             cancellation,
             pidfd,
             reaped,
@@ -273,11 +277,16 @@ pub(crate) fn supervise(
     }
 }
 
+struct CapturePublication<'a> {
+    selection: &'a str,
+    media_type: Option<&'a MediaType>,
+    history: HistoryPolicy,
+}
+
 fn capture(
     store: &StoreDirectory,
-    selection: &str,
+    publication: CapturePublication<'_>,
     child: &mut Child,
-    media_type: Option<&MediaType>,
     cancellation: Option<&Cancellation>,
     pidfd: Option<&OwnedFd>,
     reaped: &mut bool,
@@ -319,7 +328,7 @@ fn capture(
         reaped,
     };
 
-    let publication = match media_type {
+    let publication_result = match publication.media_type {
         Some(media_type) => {
             let kind = if media_type.essence() == "text/uri-list" {
                 PayloadKind::FileReference
@@ -329,10 +338,21 @@ fn capture(
                 PayloadKind::Bytes
             };
 
-            store.copy_typed_selection(selection, &mut output, kind, media_type)
+            store.copy_typed_selection_with_history(
+                publication.selection,
+                &mut output,
+                kind,
+                media_type,
+                publication.history,
+            )
         }
 
-        None => store.copy_selection(selection, &mut output, PayloadKind::Bytes),
+        None => store.copy_selection_with_history(
+            publication.selection,
+            &mut output,
+            PayloadKind::Bytes,
+            publication.history,
+        ),
     };
 
     if let Some(status) = output.status
@@ -341,7 +361,7 @@ fn capture(
         return Ok(exit_code(status));
     }
 
-    publication?;
+    publication_result?;
 
     Ok(0)
 }
