@@ -1,5 +1,9 @@
 # CatCopy 1.0 compatibility
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 ## CC1-05A: Explicit stdout transport
 
 Preserve exact legacy stdin bytes, file framing and

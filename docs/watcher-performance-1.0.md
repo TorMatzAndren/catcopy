@@ -1,5 +1,9 @@
 # CatCopy native watcher performance
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 ## Qualification
 
 Milestone: CC1-05E.2A-R1

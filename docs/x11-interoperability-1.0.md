@@ -1,5 +1,9 @@
 # Optional X11 interoperability
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 ## CC1-08B.2: Descriptor-driven event infrastructure
 
 The native CatCopy core is independent of X11,

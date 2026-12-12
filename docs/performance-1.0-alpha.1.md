@@ -1,5 +1,9 @@
 # CatCopy 1.0.0-alpha.1 performance baseline
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 Qualification: CC1-04B.1
 Date: 2026-12-11
 Host: TMW

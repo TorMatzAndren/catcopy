@@ -1,5 +1,9 @@
 # CatCopy native Wayland interoperability
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 ## Component boundary
 
 catcopy-wayland is an optional graphical protocol adapter.

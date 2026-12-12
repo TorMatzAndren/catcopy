@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.0.0 — Unreleased
+
+### Native architecture
+
+- Replace the legacy Bash/Python clipboard dispatch
+  implementation with native Rust components.
+- Separate native storage from graphical interoperability.
+- Provide daemonless headless operation.
+- Add optional native X11 and Wayland synchronization.
+- Support typed and multi-representation publications.
+- Add publication identities and integrity metadata.
+- Add identity-conditional retrieval and one-time
+  selection consumption.
+- Introduce event-driven selection subscriptions.
+
+### Compatibility
+
+- Retain the c and catcopy entry points.
+- Preserve content-aware file and command capture.
+- Implement native named batch storage.
+- Distinguish transactional native command capture
+  from compatibility diagnostic capture.
+- Support native remote clipboard publication through SSH.
+- Require compatible native remote receivers.
+
+### Historical acquisition and privacy
+
+- Add opt-in bounded observation retention.
+- Preserve original publication chronology.
+- Support explicit delivery acknowledgement.
+- Add publication-scoped private history exclusion.
+- Propagate supported graphical privacy indications.
+- Integrate with ClipboardBytes native historical
+  delivery and Jarri Register receipts.
+
+### Packaging and qualification
+
+- Separate native engine and graphical Debian packages.
+- Qualify byte-for-byte reproducible candidate builds.
+- Verify actual X11 and Wayland interoperability.
+- Qualify publisher interruption and adapter restart.
+- Preserve existing historical records through additive
+  migration.
+- Measure production idle resource consumption.
+
+See docs/release-qualification-1.0.md for evidence
+and qualification limits.
+
+
 ## v0.4.2 — 2026-12-11
 
 - Isolate clipboard backend stdout and stderr from

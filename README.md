@@ -9,9 +9,13 @@ CatCopy 1.0 separates native storage, optional graphical
 interoperability, historical delivery and explicitly
 addressed application data exchange.
 
-Development version: 1.0.0-alpha.1.
+Current version: 1.0.0-alpha.1.
 
-The production 0.4.x implementation remains documented
+The native implementation has been qualified in an
+actual production XFCE/X11 environment. Final 1.0.0
+release packaging and publication are being prepared.
+
+The historical 0.4.x implementation remains documented
 in [the legacy README](docs/legacy-0.4-readme.md).
 
 ## Quick start
@@ -55,19 +59,32 @@ native storage engine.
 
 Neither graphical adapter is necessary for headless use.
 
-## Installation status
+## Installation
 
-The native 1.0 package suite is undergoing release
-qualification.
-
-The intended Debian package layout is:
+The native Debian package suite consists of:
 
 - catcopy: native engine and compatibility entry points.
 - catcopy-x11: optional X11 interoperability.
 - catcopy-wayland: optional Wayland interoperability.
 
-Do not use the historical source installer to deploy
-the native 1.0 candidate.
+Build packages from a clean committed source checkout:
+
+    ./build-deb.sh
+
+Packages are written to dist/ by default. An alternative
+output directory can be supplied as the first argument.
+
+Install the native package using your Debian package
+manager. Install only the graphical adapter appropriate
+to your session.
+
+The packages do not automatically activate resident
+services or enable historical retention.
+
+See [installation and migration](docs/installation-1.0.md)
+for deployment details and recovery considerations.
+
+Do not use the historical source installer for 1.0.
 
 ## Content-aware capture
 
@@ -220,8 +237,34 @@ qualification boundaries.
 - Clipboard privacy is publication-scoped.
 - Simultaneous cross-system ownership changes are not
   globally atomic.
-- Build reproducibility remains a release qualification
-  requirement.
+- Byte-for-byte package reproducibility has been verified
+  across two independent candidate builds on the same host.
+  Cross-host and cross-toolchain reproducibility are not claimed.
+- Pending historical evidence is bounded and runtime-local.
+- Remote clipboard publication requires compatible endpoints.
+- File references do not transfer the referenced file contents.
+
+## Documentation
+
+Current release-facing references:
+
+- [Installation and migration](docs/installation-1.0.md)
+- [Release qualification](docs/release-qualification-1.0.md)
+- [Architecture](docs/architecture-1.0.md)
+- [Data exchange domains](docs/data-exchange-domains.md)
+- [Compatibility](docs/compatibility-1.0.md)
+- [Historical retention](docs/observation-retention.md)
+- [Register integration](docs/register-integration-1.0.md)
+- [X11 interoperability](docs/x11-interoperability-1.0.md)
+- [Wayland interoperability](docs/wayland-interoperability.md)
+
+Detailed engineering documents retain chronological
+development milestones. Earlier statements about pending
+implementation or unchanged production deployments must
+be read in their original checkpoint context.
+
+The installation guide and release qualification summary
+describe the current accepted deployment boundaries.
 
 ## License
 

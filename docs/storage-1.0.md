@@ -1,5 +1,9 @@
 # CatCopy 1.0 native storage foundation
 
+> **Release context:** This document retains chronological engineering milestones.
+> Earlier implementation and deployment status statements describe their original checkpoints.
+> See [current release qualification](release-qualification-1.0.md) and [installation](installation-1.0.md).
+
 Status: accepted within the initial Linux storage scope.
 
 ## Implementation
