@@ -48,6 +48,10 @@ dependencies = [
 name = "catcopy-wayland"
 version = "1.0.0-alpha.1"
 dependencies = [
+ "catcopy-core",
+ "catcopy-store",
+ "rustix",
+ "tempfile",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

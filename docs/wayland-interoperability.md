@@ -153,3 +153,41 @@ Existing X11 and CLI consumers remain unchanged.
 Wayland outgoing streaming will be its first adapter
 integration. Other consumers may adopt it after separate
 qualification.
+
+## CC1-11C.2A — Nonblocking outgoing transfer primitive
+
+The outgoing transfer engine adopts an owned recipient
+descriptor and enables nonblocking writes.
+
+Each scheduling step reads at most 64 KiB from the
+original retained representation and performs at most
+one successful write.
+
+The scratch buffer belongs to the scheduler and can be
+shared between independent transfers. No complete payload
+copy or transfer-specific worker thread is required.
+
+Only successfully written bytes advance the transfer
+offset. Partial writes and backpressure preserve exact
+representation boundaries. Unwritten data can be read
+again from the original publication inode.
+
+A disconnected recipient terminates only its own transfer.
+Completed and disconnected transfers must be dropped by
+the caller to release their descriptors.
+
+Real Linux pipe qualification covers exact binary data,
+empty representations, 16 MiB streaming, backpressure,
+partial writes, independent recipients, source replacement,
+clearing, bundle isolation and terminal state handling.
+
+The engine assumes ordinary Rust executable SIGPIPE
+handling. Other embedding environments must establish
+their equivalent signal policy.
+
+This component is not yet attached to compositor source
+events. Descriptor readiness scheduling, transfer expiry,
+resource admission and actual Wayland interoperability
+remain the next integration boundary.
+
+No existing native or X11 consumer has changed.
