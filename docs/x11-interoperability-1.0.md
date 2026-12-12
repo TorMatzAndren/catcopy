@@ -430,3 +430,57 @@ Concurrent clear ordering, idempotent native clears
 when the selection is already absent, and actual
 clipboard-manager persistence behaviour remain
 outside this initial qualification.
+
+## CC1-08B.5C.3: Real XFCE persistence observations
+
+XFCE 4.20.1 was exercised in an isolated Xvfb
+server with private D-Bus, HOME, XDG directories
+and native CatCopy storage.
+
+An independent xclip source terminated without
+establishing graphical clipboard persistence.
+
+A SAVE_TARGETS request from a separate requestor
+produced unsuccessful acknowledgement and an
+empty manager-owned selection advertising only
+TARGETS and MULTIPLE.
+
+Native content and identity survived both cases.
+
+A real Qt application performing graceful shutdown
+successfully transferred clipboard ownership to
+the XFCE clipboard manager.
+
+Exact UTF-8 bytes were preserved.
+
+Observed original owner: 0xc00005.
+Observed manager owner: 0x400003.
+
+Both ownership notifications reported the same
+selection timestamp: 364769154.
+
+The resulting native representation metadata
+retained identical MIME types, byte counts and
+SHA-256 values, but acquired a new publication ID.
+
+This is an observed unnecessary native publication
+during graphical clipboard persistence.
+
+Forced Qt termination instead left no graphical
+owner while preserving native content and identity.
+
+These cases distinguish actual clipboard-manager
+persistence from intentional user publications.
+
+Broad content-based deduplication is inappropriate.
+
+The next implementation will qualify narrowly
+identified manager handoffs using ownership
+provenance, selection timestamps, representation
+integrity and current native publication identity.
+
+Recovery after external owner destruction is a
+separate policy and is not yet implemented.
+
+No production clipboard, canonical Register
+history or installed executable was modified.
