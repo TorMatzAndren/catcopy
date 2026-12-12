@@ -270,3 +270,49 @@ are not implemented by this checkpoint.
 
 Existing native CLI and X11 implementations remain
 unchanged. No production deployment has occurred.
+
+## CC1-11D.1 — Incoming representation streaming
+
+The incoming transfer primitive creates a CLOEXEC pipe
+and enables nonblocking operation only on its receiving end.
+
+The source writer retains ordinary blocking pipe semantics.
+This allows the descriptor to be supplied directly to a
+Wayland data-offer receive request.
+
+Each step reads at most 64 KiB into a caller-owned scratch
+buffer and stages received bytes in a private anonymous inode
+inside the native store filesystem.
+
+The transfer length is established by EOF. WouldBlock
+does not terminate acquisition. A failed transfer cannot
+subsequently be presented as complete.
+
+Incomplete acquisition never mutates the native selection.
+Dropping the transfer releases its anonymous staging inode
+and receiving descriptor.
+
+Completed representations are returned as files positioned
+at their beginning. Existing native conditional bundle
+publication supplies the atomic commitment and history policy.
+
+Acceptance covers real pipes, blocking-mode separation,
+backpressure, exact binary content, empty representations,
+16 MiB streaming, anonymous private staging, independent
+sources, atomic multi-representation publication, and rejection
+of stale acquisition after a newer native publication.
+
+The transfer primitive does not infer source intention from EOF.
+A producer terminating early may be indistinguishable from a
+producer intentionally completing a shorter representation.
+
+The staging file uses ordinary filesystem writes. Pipe
+nonblocking behavior does not imply nonblocking filesystem
+I/O or immunity to storage latency.
+
+The production adapter must still implement offer-generation
+validation, transfer cancellation, inactivity expiry, resource
+admission, MIME negotiation and graphical history policy.
+
+No existing outgoing provider or native store implementation
+has changed.
