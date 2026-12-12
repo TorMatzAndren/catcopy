@@ -84,6 +84,31 @@ with tempfile.TemporaryDirectory(
 
         env[variable] = str(directory)
 
+    privacy_acceptance = "--privacy-acceptance" in sys.argv
+    private_source = "--private-source" in sys.argv
+
+    if privacy_acceptance:
+        assert "--qt-source" in sys.argv
+        assert "--graceful" in sys.argv
+
+        store = Path(env["CATCOPY_STORE"])
+
+        policy = store / ".observation-policy"
+        policy.write_text('CCOR1 67108864 256\n')
+        policy.chmod(0o600)
+
+        assert policy.read_bytes() == (
+            b"CCOR1 67108864 256\n"
+        )
+
+        print(
+            "Retention policy bytes:",
+            repr(policy.read_bytes()),
+        )
+
+    if private_source:
+        assert privacy_acceptance
+
     env["QT_QPA_PLATFORM"] = "xcb"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -172,7 +197,32 @@ with tempfile.TemporaryDirectory(
                 result.stderr,
             )
 
+            if result.stderr:
+                print(
+                    "Command diagnostic:",
+                    result.stderr.decode(
+                        errors="replace"
+                    ).strip(),
+                    file=sys.stderr,
+                )
+
             return result.stdout
+
+        def pending():
+            return command(
+                native, "--pending"
+            ).decode().splitlines()
+
+        def assert_private():
+            current = (
+                Path(env["CATCOPY_STORE"])
+                / ".selection-name-clipboard"
+            )
+
+            assert os.getxattr(
+                current,
+                "user.jarri.catcopy.history",
+            ) == b"exclude"
 
         def metadata():
             return json.loads(
@@ -279,6 +329,23 @@ with tempfile.TemporaryDirectory(
 
         before_native = metadata()
 
+        if privacy_acceptance:
+            baseline_history = pending()
+
+            print("Baseline identity:", before_native["id"])
+            print("Pending identities:", baseline_history)
+
+            assert baseline_history == [
+                before_native["id"]
+            ], {
+                "expected": before_native["id"],
+                "pending": baseline_history,
+                "metadata": before_native,
+                "bridge_events": events(),
+            }
+
+            print("PASS: Ordinary historical baseline established")
+
         print("PASS: Native publication available with XFCE manager running")
 
         print("===== ESTABLISH EXTERNAL SOURCE =====")
@@ -301,6 +368,7 @@ with tempfile.TemporaryDirectory(
                     sys.executable,
                     str(helper),
                     str(fixture_path),
+                    *(["--private"] if private_source else []),
                 ],
                 env=env,
                 stdin=subprocess.PIPE,
@@ -359,6 +427,23 @@ with tempfile.TemporaryDirectory(
         assert owner() == external_owner
 
         before_handoff = metadata()
+
+        if privacy_acceptance:
+            if private_source:
+                assert_private()
+
+                assert pending() == baseline_history
+
+                print("PASS: Private Qt publication excluded")
+
+            else:
+                assert pending() == baseline_history + [
+                    before_handoff["id"]
+                ]
+
+                print("PASS: Ordinary Qt publication retained exactly once")
+
+            before_handoff_history = pending()
 
         print("PASS: Distinct external copy imported")
 
@@ -554,6 +639,87 @@ with tempfile.TemporaryDirectory(
             print("PASS: Actual XFCE persistence preserves native publication identity")
             print("PASS: No redundant native publication during manager takeover")
             print("PASS: Exact graphical content retained")
+
+        if privacy_acceptance:
+            print("===== VERIFY HANDOFF HISTORY POLICY =====")
+
+            assert pending() == before_handoff_history
+
+            if private_source:
+                assert_private()
+
+                print("PASS: Private policy survives application shutdown")
+
+            print("PASS: Application shutdown creates no history entry")
+
+            assert source.returncode == 0
+
+            if after_owner == manager_window:
+                assert graphical_paste() == fixture
+
+                print("PASS: Actual XFCE persistence established")
+
+                if not private_source:
+                    assert after_handoff == before_handoff
+
+                    print("PASS: Ordinary verified identity preserved")
+
+                print("===== RESTART WITH XFCE MANAGER OWNERSHIP =====")
+
+                previous_id = metadata()["id"]
+
+                bridge.terminate()
+                bridge.wait(timeout=5)
+
+                assert owner() == manager_window
+                assert manager.poll() is None
+
+                with bridge_log.open("ab") as output:
+                    bridge = subprocess.Popen(
+                        [adapter, "--sync"],
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=output,
+                        stderr=subprocess.STDOUT,
+                    )
+
+                processes.append(bridge)
+
+                eventually(
+                    lambda: (
+                        metadata()["id"] != previous_id
+                        and paste() == fixture
+                    )
+                )
+
+                assert bridge.poll() is None
+                assert owner() == manager_window
+
+                assert_private()
+
+                assert pending() == before_handoff_history
+                assert graphical_paste() == fixture
+
+                print("PASS: Actual manager-owned restart excluded")
+                print("PASS: Exact graphical and native bytes preserved")
+                print("PASS: Existing historical identities unchanged")
+
+            elif private_source and after_owner == 0:
+                print(
+                    "OBSERVATION: Manager did not preserve "
+                    "the private graphical publication"
+                )
+
+                assert paste() == fixture
+                assert_private()
+
+                print("PASS: Native private publication remains usable")
+                print("LIMITATION: Private manager takeover not exercised")
+
+            else:
+                raise AssertionError(
+                    "Expected actual XFCE persistence"
+                )
 
         print("===== BRIDGE EVENT EVIDENCE =====")
 

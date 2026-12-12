@@ -903,3 +903,40 @@ content as an apparently new ordinary copy without
 privacy indications remain outside this guarantee.
 
 Production activation remains outstanding.
+
+## Actual XFCE privacy qualification
+
+The existing XFCE persistence fixture was extended
+with isolated native observation retention.
+
+Ordinary Qt publication creates one historical
+observation. Verified XFCE persistence preserves
+the existing native publication identity.
+
+Restart with an existing XFCE clipboard owner
+reconciles content without historical duplication.
+
+Private Qt publication advertises the CatCopy
+privacy indication and creates no historical
+observation.
+
+Graceful termination preserves the private native
+selection and creates no historical evidence.
+
+All clipboard and history operations use temporary
+storage, isolated Xvfb and a private D-Bus session.
+
+The retention policy is explicitly checked at the
+byte level before the acceptance environment starts.
+
+Actual private XFCE persistence and restart qualified.
+
+
+Third-party managers may decline persistence or
+discard privacy indications. The test distinguishes
+these outcomes from successful persistence.
+
+Controlled unmarked manager takeover and failed
+TARGETS fallback remain separate acceptance boundaries.
+
+Production activation remains outstanding.

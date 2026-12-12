@@ -24,6 +24,12 @@ mime.setData(
     ),
 )
 
+if "--private" in sys.argv:
+    mime.setData(
+        "_JARRI_CATCOPY_PRIVATE",
+        QByteArray(b"exclude"),
+    )
+
 app.clipboard().setMimeData(mime)
 
 
