@@ -855,3 +855,51 @@ reconciliation and clipboard-manager handoffs
 requires further qualification.
 
 Production activation remains outstanding.
+
+## Conservative graphical reconciliation
+
+An existing graphical owner encountered during unified
+adapter startup lacks an observed publication event.
+
+Startup reconciliation therefore uses history exclusion.
+
+The graphical bytes remain accessible through native
+selection retrieval, without creating an ambiguous
+historical observation.
+
+A subsequent ordinary graphical publication resumes
+configured history semantics.
+
+When TARGETS discovery fails and acquisition falls back
+to UTF8_STRING, the absence of privacy indications
+cannot be established. Such acquisition is excluded.
+
+Verified clipboard-manager persistence continues to
+preserve the existing native publication identity.
+
+Unverified acquisition from the CLIPBOARD_MANAGER
+owner uses history exclusion, even if privacy hints
+have been discarded.
+
+This manager policy is applied after considering
+the existing verified persistence path.
+
+The policy does not use a global content blacklist.
+
+Actual adapter restart acceptance covers an existing
+unmarked graphical owner, deliberately repeated
+ordinary content and private content whose graphical
+indication has been lost.
+
+Actual clipboard-manager privacy and TARGETS fallback
+qualification remain outstanding.
+
+Conservative reconciliation may omit a legitimate
+historical observation when provenance is unavailable.
+This is intentional.
+
+Independent applications that republish sensitive
+content as an apparently new ordinary copy without
+privacy indications remain outside this guarantee.
+
+Production activation remains outstanding.

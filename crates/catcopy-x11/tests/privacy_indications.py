@@ -402,6 +402,133 @@ raise SystemExit(app.exec())
         print("PASS: Identical deliberate ordinary copy retained")
         print("PASS: No global content-hash blacklist")
 
+        print("===== ADAPTER RESTART WITH UNMARKED EXISTING OWNER =====")
+
+        # The graphical owner survives the adapter.
+        # Its current content carries no privacy hint.
+        # Restart must not create another history entry.
+
+        restart_history = pending()
+
+        previous_id = metadata()["id"]
+
+        bridge.terminate()
+        bridge.wait(timeout=5)
+
+        assert source.poll() is None
+
+        assert native_hint not in targets()
+        assert kde_hint not in targets()
+
+        bridge = subprocess.Popen(
+            [adapter, "--sync"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=bridge_log,
+            stderr=bridge_log,
+        )
+
+        eventually(
+            lambda: (
+                metadata()["id"] != previous_id
+                and cc("--paste")
+                == b"Graphical private fixture 1"
+            )
+        )
+
+        assert excluded()
+        assert pending() == restart_history
+
+        print("PASS: Ambiguous restart creates no history entry")
+        print("PASS: Existing graphical bytes remain available")
+
+        print("===== ORDINARY PUBLICATION AFTER RESTART =====")
+
+        previous_id = metadata()["id"]
+
+        start_source(
+            "Graphical private fixture 1",
+            "-",
+        )
+
+        eventually(
+            lambda: metadata()["id"] != previous_id
+        )
+
+        assert cc("--paste") == (
+            b"Graphical private fixture 1"
+        )
+
+        assert_ordinary()
+
+        after_restart = pending()
+
+        assert len(after_restart) == len(restart_history) + 1
+        assert after_restart[:-1] == restart_history
+
+        print("PASS: Deliberate identical copy remains historical")
+        print("PASS: Startup privacy does not become global policy")
+
+        print("===== PRIVATE CONTENT WITH LOST GRAPHICAL INDICATION =====")
+
+        # Simulate the adapter being unavailable while
+        # an independent graphical owner republishes
+        # private content without its original hint.
+
+        bridge.terminate()
+        bridge.wait(timeout=5)
+
+        cc(
+            "--copy",
+            "--private",
+            "--mime", "text/plain",
+            data=b"Private restart fixture",
+        )
+
+        previous_id = metadata()["id"]
+
+        assert excluded()
+
+        start_source(
+            "Private restart fixture",
+            "-",
+        )
+
+        deadline = time.monotonic() + 5
+
+        while not graphical_equals(
+            b"Private restart fixture"
+        ):
+            assert source.poll() is None
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+
+        assert native_hint not in targets()
+        assert kde_hint not in targets()
+
+        bridge = subprocess.Popen(
+            [adapter, "--sync"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=bridge_log,
+            stderr=bridge_log,
+        )
+
+        eventually(
+            lambda: (
+                metadata()["id"] != previous_id
+                and cc("--paste")
+                == b"Private restart fixture"
+            )
+        )
+
+        assert excluded()
+        assert pending() == after_restart
+
+        print("PASS: Lost privacy indication contained at restart")
+        print("PASS: Private bytes remain available")
+        print("PASS: Historical evidence unchanged")
+
         print("===== GRAPHICAL PRIVACY INDICATIONS ACCEPTED =====")
 
     except BaseException:

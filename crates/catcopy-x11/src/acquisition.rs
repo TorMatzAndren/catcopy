@@ -223,7 +223,11 @@ impl Acquisition {
             timestamp,
             manager,
             persistence_candidate,
-            history: HistoryPolicy::Configured,
+            history: if timestamp == x11rb::CURRENT_TIME {
+                HistoryPolicy::Exclude
+            } else {
+                HistoryPolicy::Configured
+            },
             phase: Phase::Targets,
             remaining: VecDeque::new(),
             completed: Vec::new(),
@@ -454,6 +458,18 @@ impl Acquisition {
             return Ok(());
         }
 
+        // Clipboard-manager ownership is not sufficient
+        // evidence of a deliberate new user publication.
+        // Managers may discard privacy indications.
+        //
+        // A verified persistence handoff was already
+        // handled above without creating a publication.
+        let current_manager = self.manager(connection)?;
+
+        if capture.owner == capture.manager || capture.owner == current_manager {
+            capture.history = HistoryPolicy::Exclude;
+        }
+
         // Revalidate ownership after comparison.
         // Conditional publication protects the
         // native commit boundary independently.
@@ -581,6 +597,8 @@ impl Acquisition {
 
             if event.property == x11rb::NONE {
                 if matches!(capture.phase, Phase::Targets,) {
+                    capture.history = HistoryPolicy::Exclude;
+
                     capture.remaining = VecDeque::from([Target {
                         atom: self.utf8,
                         media: "text/plain;charset=utf-8".parse()?,
