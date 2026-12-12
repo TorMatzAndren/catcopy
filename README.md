@@ -1,411 +1,227 @@
 # CatCopy
 
-**One command. Content-aware clipboard transport.**
+**One command. Content-aware native data exchange.**
 
-[![Release](https://img.shields.io/github/v/release/TorMatzAndren/catcopy)](https://github.com/TorMatzAndren/catcopy/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Linux-blue)](https://github.com/TorMatzAndren/catcopy)
-[![Regression checks](https://img.shields.io/badge/regression%20checks-73%20passed-brightgreen)](tests)
+CatCopy is a lightweight native data-exchange engine
+for terminal, developer and graphical workflows.
 
-CatCopy (`c`) is a lightweight command-line clipboard
-utility for developers, system administrators and
-AI-assisted development workflows.
+CatCopy 1.0 separates native storage, optional graphical
+interoperability, historical delivery and explicitly
+addressed application data exchange.
 
-Copy text, source files, binary attachments, command
-output and accumulated diagnostics without leaving
-your terminal.
+Development version: 1.0.0-alpha.1.
 
-**Current release: v0.4.1**
-
-[Download the latest release](https://github.com/TorMatzAndren/catcopy/releases/latest)
+The production 0.4.x implementation remains documented
+in [the legacy README](docs/legacy-0.4-readme.md).
 
 ## Quick start
 
-Copy a source file:
-
-    c main.rs
-
-Copy multiple text files with identifiable source boundaries:
-
-    c main.rs config.toml README.md
-
-Copy an actual binary file:
-
-    c archive.tar.gz
-
-Copy multiple attachments:
-
-    c archive.tar.gz image.png
-
-Copy a Git diff:
-
-    git diff | c
-
-Display command output while copying it:
-
     command 2>&1 | tee >(c)
-
-Run a command and capture its output:
-
-    c -- git status
-
-Send text to another machine's clipboard:
-
-    c --to workstation README.md
-
-CatCopy installs two equivalent commands:
-
-- `c`
-- `catcopy`
-
-## Installation
-
-### Debian and compatible distributions
-
-Download the current package from
-[GitHub Releases](https://github.com/TorMatzAndren/catcopy/releases/latest).
-
-Install:
-
-    sudo apt install ./catcopy_0.4.1_all.deb
-
-Verify:
-
-    c --help
-
-The package includes the command runner and declares
-its required runtime dependencies.
-
-### Install from source
-
-    git clone https://github.com/TorMatzAndren/catcopy.git
-    cd catcopy
-    sudo ./install.sh
-
-Manual installations require Bash, Python 3, coreutils,
-util-linux and file, together with a suitable clipboard
-backend.
-
-For X11:
-
-    sudo apt install xclip
-
-For Wayland:
-
-    sudo apt install wl-clipboard
-
-Prefer one authoritative installation method.
-
-When upgrading an older installation, check for commands
-shadowing the intended executable:
-
-    type -a c catcopy
-
-After removing an obsolete executable, refresh Bash's
-command cache:
-
-    hash -r
-
-## Content-aware file transport
-
-CatCopy automatically determines how file operands
-should be represented on the clipboard.
-
-### Text files
-
-Ordinary ASCII and UTF-8 files are copied with
-transport headers identifying their source paths.
-
-For example:
-
+    git diff | c
     c main.rs README.md
-
-Each file retains its own source boundary:
-
-    ===== TRANSPORT HEADER (NOT PART OF FILE) =====
-    PATH: main.rs
-    NOTE: Do NOT include this header in any saved documents.
-    ===============================================
-
-These headers make multi-file development workflows
-easier to interpret.
-
-### Binary files
-
-Archives, images, executables and other binary files
-are copied as native file references rather than
-interpreted as text.
-
-    c project.tar.gz
-    c photograph.png
-    c application.bin
-
-The receiving application can handle these references
-as actual file attachments.
-
-Binary clipboard transport uses the text/uri-list
-MIME type through xclip or wl-copy.
-
-Paths containing spaces, Unicode and special characters
-are correctly encoded.
-
-Mixed text and binary file selections are transported
-as file references.
-
-### Explicit overrides
-
-Force attachment transport:
-
+    c archive.tar.gz
     c --file README.md
+    c --paste
+    c --inspect
+    c --types
+    c --clear
 
-Force legacy text transport:
+The `c` and `catcopy` entry points provide the native
+compatibility interface.
 
+The `catcopy-native` entry point exposes explicit native
+storage and selection operations.
+
+The native engine does not require a graphical session,
+external clipboard utility or permanently running daemon.
+
+## Graphical interoperability
+
+Optional adapters connect the native clipboard to a
+graphical session:
+
+    catcopy-x11 --sync
+    catcopy-wayland --sync
+
+Run only the adapter appropriate to the active graphical
+session. Adapters require access to that session.
+
+Wayland supports protocol negotiation for EXT and WLR
+data-control. Actual compositor qualification currently
+covers KWin with WLR data-control version 2.
+
+X11 and Wayland synchronization remain outside the
+native storage engine.
+
+Neither graphical adapter is necessary for headless use.
+
+## Installation status
+
+The native 1.0 package suite is undergoing release
+qualification.
+
+The intended Debian package layout is:
+
+- catcopy: native engine and compatibility entry points.
+- catcopy-x11: optional X11 interoperability.
+- catcopy-wayland: optional Wayland interoperability.
+
+Do not use the historical source installer to deploy
+the native 1.0 candidate.
+
+## Content-aware capture
+
+Text files are captured with source boundaries.
+
+Binary files are normally represented as file references.
+Use `--file` to force file-reference semantics and
+`--text` to force text capture.
+
+    c --file archive.tar.gz
     c --text README.md
-
-Automatic content detection is heuristic. Use --file
-whenever attachment semantics must be guaranteed.
-
-The original files must remain available until the
-receiving application reads them.
-
-## Terminal workflows
-
-### Silent pipelines
-
-Successful stdin capture is silent by default.
-
-    git diff | c
-
-    command 2>&1 | tee >(c)
-
-This avoids asynchronous success messages appearing
-after the next interactive shell prompt.
-
-### Verbosity controls
-
-Suppress successful operation messages:
-
-    c --quiet README.md
-
-Enable stdin capture confirmations:
-
-    command | c --verbose
-
-Errors remain visible regardless of verbosity mode.
-
-### Command execution
-
-    c -- hostnamectl
-
-    c -- git status --short
-
-    c -- jq '.' data.json
-
-The command runner preserves piped stdin and supports
-interactive controlling-terminal access.
-
-Command exit status is preserved.
-
-Failed commands without captured output do not replace
-the existing clipboard. Nonempty diagnostic output
-from failed commands is retained.
-
-### Combined diagnostics
-
-    {
-        uname -a
-        free -h
-        df -h
-    } 2>&1 | tee >(c)
-
-## Destinations
-
-### Automatic
-
-CatCopy uses an available clipboard backend by default.
-
-Text and stream operations fall back to stdout when
-no clipboard backend is available.
-
-File-reference transport requires a compatible
-clipboard backend and does not fall back to binary text.
-
-### Explicit stdout
-
     c --stdout README.md
 
+File references are not copies of the referenced file.
+The original file must remain accessible to its recipient.
+
+Remote clipboard transport does not constitute a general
+remote artifact retrieval or file-transfer mechanism.
+
+## Commands and diagnostics
+
+    c -- git status
     c --stdout -- hostnamectl
 
-    git diff | c --stdout
+Compatibility command capture preserves the command
+exit status and retains nonempty diagnostic output
+from failed commands.
 
-Explicit stdout preserves the existing byte-oriented
-transport contract, including framed binary file bytes.
+Successful empty compatibility output is a valid
+clipboard publication.
 
-### Explicit clipboard
+Explicit native command capture is transactional:
 
-    c --clipboard README.md
+    catcopy-native --copy -- COMMAND
 
-    c --clipboard archive.tar.gz
+Failed commands and empty command output preserve the
+previous native selection.
 
-An unavailable or incompatible backend is reported
-as an error.
+Bash process substitution is asynchronous. Returning to
+the prompt does not establish that a copy has completed.
+
+## Private clipboard publications
+
+    printf 'sensitive content' | c --private
+    c --private private-notes.txt
+    c --private -- COMMAND
+
+Private publications remain available for ordinary paste
+but are excluded from native historical retention.
+
+Graphical adapters communicate supported privacy
+indications. External applications or clipboard managers
+may ignore or remove these indications.
+
+Private mode is not encryption, secure erasure,
+redaction or clipboard access control.
 
 ## Remote clipboard transport
 
-Send text to another machine:
-
     c --to workstation README.md
-
     c --to workstation -- hostnamectl
+    c --private --to workstation private-notes.txt
 
-Remote clipboard delivery uses SSH and requires
-CatCopy on the receiving machine.
+Remote transport uses optional OpenSSH and requires
+a compatible native receiver on the destination.
 
-To run a remote command while copying its output
-to your local clipboard:
+Privacy-aware transport does not silently downgrade
+to an ordinary publication.
+
+To capture remote diagnostics locally:
 
     ssh workstation 'hostnamectl' 2>&1 | tee >(c)
 
-In this case CatCopy runs locally. No remote
-CatCopy installation is required.
-
-Remote clipboard configuration:
-
-    C_REMOTE_DISPLAY=:0.0
-    C_REMOTE_SESSION=x11
-
-Remote binary attachment transfer is not currently
-implemented.
+This operation does not require CatCopy on the remote host.
 
 ## Named batches
 
-Accumulate several command results into one payload.
-
-Clear a batch:
-
     c --batch debug --clear
-
-Append diagnostics:
-
     c --batch debug -- git status
     c --batch debug -- free -h
-    c --batch debug -- hostnamectl
-
-Copy the accumulated batch:
-
     c --batch debug --show
-
-Display its storage path:
-
     c --batch debug --path
 
-Preserve raw command output:
+Named batches accumulate reports independently of
+clipboard publication.
 
-    c --batch debug --raw -- command
+Raw command capture is available with `--raw`.
 
-Batches preserve command identities, exit statuses
-and output boundaries.
+Private clipboard export excludes the exported
+publication from history, not the underlying batch.
 
-Ordinary batch capture removes common ANSI formatting
-and terminal progress artifacts.
+## Native storage and history
 
-## Clipboard backends
+Native operations include named selections,
+multi-representation publications, identity-conditional
+retrieval and one-time consumption.
 
-Supported text clipboard backends:
+    catcopy-native --help
 
-- wl-copy
-- xclip
-- xsel
-- pbcopy
+The default store is /run/user/UID/catcopy, with a
+private fallback when the canonical runtime directory
+is absent.
 
-Binary file-reference transport requires xclip
-or wl-copy.
+Use --store or CATCOPY_STORE for explicitly isolated
+storage.
 
-Inspect available backends:
+Historical retention is opt-in. Its per-store
+.observation-policy configuration establishes pending
+byte and publication budgets.
 
-    c --backends
+ClipboardBytes consumes native pending observations.
+Jarri Register provides canonical historical ingestion,
+durable publication receipts and provenance.
 
-Select a backend explicitly:
+Pending evidence is acknowledged after durable delivery.
 
-    c --backend xclip README.md
+Runtime pending retention is not persistent across reboot.
+Budget exhaustion can prevent retention of a new
+publication without preventing clipboard use.
 
-Customize automatic backend priority:
+See [observation retention](docs/observation-retention.md).
 
-    CATCOPY_PRIORITY=xclip,wl-copy,xsel,pbcopy c README.md
+## Engineering qualification
 
-## Runtime security
+Build and test using the pinned Rust toolchain:
 
-CatCopy uses restricted runtime storage, validates
-state directory ownership and permissions, rejects
-unsafe batch paths and cleans temporary payloads.
+    cargo fmt --all -- --check
+    cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+    cargo test --offline --locked --workspace
 
-Command execution includes subprocess lifecycle
-handling and foreground terminal restoration.
+Construct native release executables:
 
-CatCopy does not automatically redact secrets.
-Review captured data before sharing it externally.
+    cargo build --offline --locked --release \
+        -p catcopy-cli -p catcopy-x11 -p catcopy-wayland
 
-## Build a Debian package
+Actual graphical qualification uses isolated compositor
+fixtures and independent clipboard clients.
 
-From a clean committed source checkout:
+See [Wayland interoperability](docs/wayland-interoperability.md)
+for measured performance, reliability evidence and
+qualification boundaries.
 
-    ./build-deb.sh
+## Limitations
 
-Install the resulting package:
-
-    sudo apt install ./dist/catcopy_0.4.1_all.deb
-
-Package validation checks the expected file contents
-and installation permissions.
-
-## Testing
-
-Run the functional regression suites:
-
-    bash tests/regression.sh
-    bash tests/regression_031.sh
-    python3 tests/pty_031.py
-    bash tests/binary_transport.sh
-    bash tests/status_output.sh
-
-The v0.4.1 release passed:
-
-| Test suite | Checks |
-| --- | ---: |
-| Original regressions | 30 |
-| Targeted command regressions | 5 |
-| Integrated PTY lifecycle | 6 |
-| Binary transport | 18 |
-| Status output | 14 |
-| Total | 73 |
-
-Release acceptance also verified actual X11 text
-and binary clipboard transport, installed executable
-integrity, and the published Debian package checksum.
-
-## Known limitations
-
-- Content classification is heuristic.
-- File-reference transport requires a compatible receiver.
-- Remote binary attachments are not yet supported.
-- Live Wayland interoperability remains unverified.
-- Bash process substitution remains asynchronous.
-  Returning to the shell prompt does not guarantee
-  that the clipboard update has completed.
-
-## Uninstallation
-
-For a Debian package installation:
-
-    sudo apt remove catcopy
-
-For a manual source installation:
-
-    sudo ./uninstall.sh
-
-## Release history
-
-See [CHANGELOG.md](CHANGELOG.md) and
-[GitHub Releases](https://github.com/TorMatzAndren/catcopy/releases).
+- File classification is heuristic.
+- Graphical interoperability requires a compatible session.
+- EXT data-control runtime qualification remains pending.
+- Arbitrary third-party clipboard-manager privacy
+  preservation cannot be guaranteed.
+- Clipboard privacy is publication-scoped.
+- Simultaneous cross-system ownership changes are not
+  globally atomic.
+- Build reproducibility remains a release qualification
+  requirement.
 
 ## License
 
@@ -413,4 +229,4 @@ See [LICENSE](LICENSE).
 
 ## Jarri Systems
 
-Built for practical terminal and developer workflows.
+Built for practical terminal and engineering workflows.

@@ -54,12 +54,21 @@ Usage:
   c --stdout
   c --quiet
   c --verbose
+  c --private
+  c --private FILE [FILE ...]
+  c --private -- COMMAND [ARG ...]
+  c --private --to HOST
 
   c --copy
   c --paste
   c --inspect
   c --types
   c --watch
+  c --watch-owned
+  c --pending
+  c --pending-inspect ID
+  c --pending-paste ID
+  c --acknowledge ID
   c --clear
 
   c --batch NAME --clear
@@ -95,10 +104,24 @@ Mixed selections use file references.
 Explicit --file and --text override classification.
 
 The native backend is independent of graphical sessions.
-Optional graphical interoperability is not yet integrated.
+Optional X11 and Wayland session adapters synchronize native selections.
+Legacy external clipboard utilities are not native backends.
+
+Private capture excludes the publication from native history.
+Graphical privacy indications are advisory, not access controls.
+
+Compatibility command capture preserves nonempty diagnostic output
+from failed commands and preserves the command exit status.
+Successful empty output is a valid compatibility publication.
+
+Explicit native --copy -- COMMAND uses transactional capture:
+failed commands and empty output leave the selection unchanged.
+
+Batch privacy applies to clipboard export, not batch accumulation.
 Remote stdin and framed file capture use optional SSH.
 Remote command capture executes locally.
 Remote batch destinations deliver committed local reports.
+Remote destinations require a compatible native CatCopy receiver.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {

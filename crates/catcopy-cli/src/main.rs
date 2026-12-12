@@ -36,11 +36,12 @@ Usage:
   catcopy-native --version
   catcopy-native --help
 
-  catcopy-native --copy [--mime TYPE] [--selection NAME] [--store DIRECTORY]
+  catcopy-native --copy [--private] [--mime TYPE] [--selection NAME] [--store DIRECTORY]
   catcopy-native --paste [--mime TYPE] [--selection NAME] [--store DIRECTORY]
   catcopy-native --clear [--selection NAME] [--store DIRECTORY]
   catcopy-native --types [--selection NAME] [--store DIRECTORY]
   catcopy-native --watch [--selection NAME] [--store DIRECTORY]
+  catcopy-native --watch-owned [--selection NAME] [--store DIRECTORY]
   catcopy-native --inspect [--selection NAME] [--store DIRECTORY]
 
 Inspect emits structured JSON selection metadata.
@@ -57,7 +58,7 @@ One-time paste atomically claims and removes a selection.
 Invalid identity or MIME constraints preserve the selection.
 Consumption precedes output; failed delivery does not restore it.
 
-  catcopy-native --copy [--mime TYPE] [--selection NAME] -- COMMAND [ARG ...]
+  catcopy-native --copy [--private] [--mime TYPE] [--selection NAME] -- COMMAND [ARG ...]
 
 Capture successful non-interactive command stdout.
 Command stderr and exit status are preserved.
@@ -67,7 +68,21 @@ Arguments are passed directly without implicit shell evaluation.
 Watch emits ready, changed, cleared, resync or invalidated.
 Notifications describe state changes, not payload contents.
 Watch runs until terminated or its directory is invalidated.
-  catcopy-native --copy --representation TYPE FILE [--representation TYPE FILE ...]
+Watch-owned additionally terminates when its output reader disappears.
+
+Historical delivery:
+  catcopy-native --pending [--store DIRECTORY]
+  catcopy-native --pending-inspect ID [--store DIRECTORY]
+  catcopy-native --pending-paste ID [--mime TYPE] [--store DIRECTORY]
+  catcopy-native --acknowledge ID [--store DIRECTORY]
+
+Pending observations retain publication identities and metadata.
+Acknowledge releases pending retention after durable delivery.
+History retention requires an explicitly configured store policy.
+Private publications are excluded from native observation retention.
+Privacy does not restrict ordinary access to clipboard contents.
+
+  catcopy-native --copy [--private] --representation TYPE FILE [--representation TYPE FILE ...]
 
 Multiple representations are published atomically.
 The first representation is the default paste format.
@@ -86,10 +101,25 @@ Copy and clear are silent on success.
 
   catcopy-native --send-clipboard HOST
   catcopy-native --receive-clipboard SIZE
+  catcopy-native --send-private-clipboard HOST
+  catcopy-native --receive-private-clipboard SIZE
 
 Remote clipboard transport uses optional OpenSSH.
 The receiver validates the declared byte count
 before publishing the payload.
+Remote destinations require a compatible native receiver.
+Private remote capture uses an explicit privacy-aware receiver.
+
+Named batches:
+  catcopy-native --batch NAME --clear
+  catcopy-native --batch NAME --append
+  catcopy-native --batch NAME --show
+  catcopy-native --batch NAME --path
+  catcopy-native --batch NAME [--raw] -- COMMAND [ARG ...]
+  catcopy-native --batch NAME --clipboard [--private] --show
+
+Batch accumulation is independent of clipboard publication.
+Private clipboard export does not erase the underlying batch.
 
   catcopy-native --classify-files FILE [FILE ...]
   catcopy-native --file-uris FILE [FILE ...]
