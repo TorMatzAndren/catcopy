@@ -712,3 +712,75 @@ throughput benchmarks.
 - PASS: Privacy metadata excluded from native bundle
 - PASS: External private acquisition creates no history
 - PASS: Later identical external copy retained normally
+
+## CC1-11F.2B.2 — Actual Wayland historical delivery
+
+Actual KWin synchronization is connected to ClipboardBytes
+NativeConsumer and canonical Register historical delivery.
+
+The acceptance runner reuses the established compositor
+fixture through its verified AST structure. The historical
+scenario is maintained separately without duplicating
+compositor initialization or cleanup.
+
+ClipboardBytes native privacy acceptance infrastructure
+provides isolated native storage, Register database,
+physical content-object storage and historical auditing.
+
+Four ordinary publication identities produce exactly four
+historical observations and three unique content objects.
+
+Three excluded publication identities produce no
+historical receipts or private-only content objects.
+
+The scenario covers conservative startup acquisition,
+ordinary graphical copies, repeated identical content,
+native private copies, mixed external private offers,
+ordinary republication of previously private content,
+and native-to-graphical synchronization.
+
+Exact historical payload retrieval is verified.
+
+Durable receipts match SQLite publication provenance.
+Publication sequence is preserved in chronological order.
+
+Successful delivery releases pending native observations
+without changing current clipboard content.
+
+SQLite integrity and foreign-key verification pass.
+
+Consumer shutdown releases its owned native watcher.
+
+Qualification uses ClipboardBytes 50e35ec and Register
+8633a09. No production implementation is modified.
+
+The Python memory measurement includes test infrastructure
+and is not a standalone ClipboardBytes benchmark.
+
+Third-party privacy-marker stripping and arbitrary
+clipboard-manager persistence remain outside the
+qualified behavior.
+
+### Historical acceptance evidence
+
+- Receipt: 20009cc927c657807073d5eae75f0592 sequence= 1 observation= 1
+- Receipt: 525d532b9a7fbf94cb520876ba3198d3 sequence= 2 observation= 2
+- Receipt: 9e882673b62d85fee6c1e1915a2559ab sequence= 3 observation= 3
+- Receipt: c593859d24c016c133f0c250eac14aad sequence= 4 observation= 4
+- Historical observations: 4
+- Unique retained content objects: 3
+- Python acceptance process with NativeConsumer:
+- Threads: 1
+- RSS: 49980 kB
+- Pss:               26284 kB
+- Private_Dirty:     18516 kB
+- Native subscription watcher:
+- Threads: 1
+- RSS: 2276 kB
+- Pss:                 775 kB
+- Private_Dirty:       768 kB
+- Unified Wayland adapter:
+- Threads: 1
+- RSS: 2732 kB
+- Pss:                 674 kB
+- Private_Dirty:       312 kB
