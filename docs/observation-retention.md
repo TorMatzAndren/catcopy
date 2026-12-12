@@ -658,3 +658,42 @@ Privacy remains history exclusion, not encryption
 or secure erasure.
 
 Graphical round-trip privacy remains outstanding.
+
+## Batch clipboard export privacy
+
+The --private modifier applies to batch show and batch
+command operations that publish to the local clipboard.
+
+Compatibility operations retain their established
+default clipboard destination.
+
+Native batch operations require an explicit clipboard
+destination when privacy is requested.
+
+Private batch exports propagate HistoryPolicy::Exclude
+through the existing native publication path.
+
+The explicitly retained batch itself is unchanged.
+
+Privacy does not suppress batch accumulation, delete
+existing batch data or securely erase report content.
+
+Command exit status and partial report semantics remain
+unchanged.
+
+Privacy combined with append, clear, path, stdout or
+remote destinations is rejected at this checkpoint.
+
+Invalid combinations are rejected before the batch
+store is opened or source commands execute.
+
+Local destination aliases preserve privacy.
+
+Ordinary batch exports retain their existing historical
+observation semantics.
+
+The earlier restriction on all private batch operations
+is superseded by this qualification.
+
+Remote and graphical round-trip privacy remain
+outstanding.

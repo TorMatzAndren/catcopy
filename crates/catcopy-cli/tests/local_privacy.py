@@ -243,7 +243,8 @@ with tempfile.TemporaryDirectory() as directory:
             "--", "/usr/bin/touch", str(marker),
         ),
         (
-            "--private", "--batch", "fixture",
+            "--private", "--stdout",
+            "--batch", "fixture",
             "--", "/usr/bin/touch", str(marker),
         ),
         (

@@ -4,7 +4,7 @@
 //! the batch mutation transaction. No command execution
 //! or user-controlled stdin wait holds the batch lock.
 
-use catcopy_store::{BatchStore, StoreDirectory};
+use catcopy_store::{BatchStore, HistoryPolicy, StoreDirectory};
 
 use rustix::fs::{Mode, OFlags, fchmod, openat};
 
@@ -36,6 +36,7 @@ struct Options {
     operation: Operation,
     destination: Option<Destination>,
     store: Option<std::path::PathBuf>,
+    history: HistoryPolicy,
 }
 
 /// Recognize batch requests without interpreting tokens
@@ -64,6 +65,7 @@ fn parse(arguments: &[OsString], compatibility: bool) -> io::Result<Options> {
     let mut destination = None;
     let mut store = None;
     let mut raw = false;
+    let mut private = false;
     let mut index = 0;
 
     while index < arguments.len() {
@@ -151,6 +153,14 @@ fn parse(arguments: &[OsString], compatibility: bool) -> io::Result<Options> {
                 });
             }
 
+            Some("--private") => {
+                if private {
+                    return Err(invalid("Duplicate privacy option"));
+                }
+
+                private = true;
+            }
+
             Some("--raw") => {
                 if raw {
                     return Err(invalid("Duplicate raw option"));
@@ -193,11 +203,20 @@ fn parse(arguments: &[OsString], compatibility: bool) -> io::Result<Options> {
         return Err(invalid("Destination requires batch show or command"));
     }
 
+    if private && !matches!(&operation, Operation::Show | Operation::Command(..)) {
+        return Err(invalid("Batch privacy requires clipboard export"));
+    }
+
     Ok(Options {
         name,
         operation,
         destination,
         store,
+        history: if private {
+            HistoryPolicy::Exclude
+        } else {
+            HistoryPolicy::Configured
+        },
     })
 }
 
@@ -222,6 +241,16 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
         options.destination = Some(Destination::Clipboard);
     }
 
+    // Validate privacy before opening the batch store,
+    // preparing output or executing a source command.
+    if options.history == HistoryPolicy::Exclude
+        && !matches!(&options.destination, Some(Destination::Clipboard))
+    {
+        return Err(invalid(
+            "Private batch export requires a local clipboard destination",
+        ));
+    }
+
     let name = options.name.as_str();
 
     let store = match options
@@ -239,7 +268,7 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
             let status = crate::batch_command::run(&store, &batches, name, &arguments, raw)?;
 
             if let Some(destination) = &options.destination {
-                export_batch(&store, &batches, name, destination)?;
+                export_batch(&store, &batches, name, destination, options.history)?;
             }
 
             if compatibility && !quiet {
@@ -281,7 +310,7 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
         Operation::Show => {
             let destination = options.destination.unwrap_or(Destination::Stdout);
 
-            export_batch(&store, &batches, name, &destination)?;
+            export_batch(&store, &batches, name, &destination, options.history)?;
 
             if compatibility && !quiet {
                 report_destination(&destination)?;
@@ -340,6 +369,7 @@ fn export_batch(
     batches: &BatchStore,
     name: &str,
     destination: &Destination,
+    history: HistoryPolicy,
 ) -> io::Result<()> {
     let mut reader = batches.open_batch(name)?;
 
@@ -353,7 +383,12 @@ fn export_batch(
         }
 
         Destination::Clipboard => {
-            store.copy_selection("clipboard", &mut reader, catcopy_core::PayloadKind::Bytes)?;
+            store.copy_selection_with_history(
+                "clipboard",
+                &mut reader,
+                catcopy_core::PayloadKind::Bytes,
+                history,
+            )?;
 
             Ok(())
         }
