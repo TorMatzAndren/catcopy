@@ -382,6 +382,137 @@ impl StoreDirectory {
     }
 }
 
+/// Open pending evidence while holding the selection
+/// mutation lock.
+///
+/// A second link is permitted only when the current
+/// clipboard references this exact retained inode.
+fn open_pending_locked(
+    store: &StoreDirectory,
+    id: PayloadId,
+) -> io::Result<crate::SelectionSnapshot> {
+    let entry = pending_entry(id);
+
+    let descriptor = openat(
+        store,
+        entry.as_str(),
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+
+    let stat = fstat(&descriptor)?;
+
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+        || stat.st_uid != geteuid().as_raw()
+        || stat.st_mode & 0o7777 != 0o600
+        || !(1..=2).contains(&stat.st_nlink)
+    {
+        return Err(denied("Invalid pending observation inode"));
+    }
+
+    let current_matches =
+        optional_stat(store, CLIPBOARD)?.is_some_and(|other| same_inode(&stat, &other));
+
+    let explained_links = 1 + if current_matches { 1 } else { 0 };
+
+    if stat.st_nlink != explained_links {
+        return Err(denied("Unexplained pending observation links"));
+    }
+
+    StoreDirectory::decode_selection_snapshot(File::from(descriptor))?.require_id(id)
+}
+
+impl StoreDirectory {
+    /// Enumerate retained publication identities.
+    ///
+    /// The returned identities form a namespace
+    /// snapshot, not an exclusive delivery claim.
+    ///
+    /// Identity order is deterministic but is not
+    /// publication chronology.
+    pub fn pending_observations(&self) -> io::Result<Vec<PayloadId>> {
+        use std::os::fd::{AsFd, AsRawFd};
+
+        let _lock = self.selection_lock()?;
+
+        self.recover_observations_locked()?;
+
+        let directory = format!("/proc/self/fd/{}", self.as_fd().as_raw_fd(),);
+
+        let mut identities = Vec::new();
+
+        for item in std::fs::read_dir(directory)? {
+            let item = item?;
+            let name = item.file_name();
+
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+
+            let Some(identity) = name.strip_prefix(PENDING) else {
+                continue;
+            };
+
+            let id = identity.parse::<PayloadId>().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Invalid pending publication name",
+                )
+            })?;
+
+            // Do not advertise malformed evidence
+            // as an available publication.
+            open_pending_locked(self, id)?;
+
+            identities.push(id);
+        }
+
+        identities.sort_unstable_by_key(|id| id.to_string());
+
+        Ok(identities)
+    }
+
+    /// Acquire a retained publication independently
+    /// of the current selection.
+    ///
+    /// The returned descriptor remains valid after
+    /// replacement, clearing or acknowledgement.
+    pub fn open_pending_observation(&self, id: PayloadId) -> io::Result<crate::SelectionSnapshot> {
+        let _lock = self.selection_lock()?;
+
+        self.recover_observations_locked()?;
+
+        open_pending_locked(self, id)
+    }
+
+    /// Release pending delivery evidence.
+    ///
+    /// The caller must establish successful canonical
+    /// ingestion before acknowledging an observation.
+    ///
+    /// Returns true if evidence was removed, false
+    /// if it had already been acknowledged or was absent.
+    pub fn acknowledge_observation(&self, id: PayloadId) -> io::Result<bool> {
+        let _lock = self.selection_lock()?;
+
+        self.recover_observations_locked()?;
+
+        let entry = pending_entry(id);
+
+        if optional_stat(self, &entry)?.is_none() {
+            return Ok(false);
+        }
+
+        // Refuse to acknowledge corrupt, substituted
+        // or incorrectly identified evidence.
+        open_pending_locked(self, id)?;
+
+        unlinkat(self, entry.as_str(), AtFlags::empty())?;
+
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1172,6 +1303,261 @@ mod tests {
             store.open_selection_snapshot("clipboard").unwrap().id(),
             publication.id,
         );
+    }
+
+    #[test]
+    fn pending_retrieval_independent_of_current_clipboard() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 128);
+
+        let first = store
+            .copy_selection(
+                "clipboard",
+                &b"first retained publication"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        let second = store
+            .copy_selection(
+                "clipboard",
+                &b"second retained publication"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        let pending = store.pending_observations().unwrap();
+
+        assert_eq!(pending.len(), 2);
+        assert!(pending.contains(&first.id));
+        assert!(pending.contains(&second.id));
+
+        let mut output = Vec::new();
+
+        store
+            .open_pending_observation(first.id)
+            .unwrap()
+            .paste(None, &mut output)
+            .unwrap();
+
+        assert_eq!(output, b"first retained publication",);
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            second.id,
+        );
+    }
+
+    #[test]
+    fn acknowledgement_preserves_current_selection() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 128);
+
+        let publication = store
+            .copy_selection(
+                "clipboard",
+                &b"current retained publication"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        assert!(store.acknowledge_observation(publication.id,).unwrap());
+
+        assert!(!store.acknowledge_observation(publication.id,).unwrap());
+
+        assert!(store.pending_observations().unwrap().is_empty());
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            publication.id,
+        );
+
+        assert_eq!(
+            fs::metadata(directory.path().join(CLIPBOARD))
+                .unwrap()
+                .nlink(),
+            1,
+        );
+    }
+
+    #[test]
+    fn opened_pending_reader_survives_acknowledgement() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 128);
+
+        let publication = store
+            .copy_selection(
+                "clipboard",
+                &b"retained reader fixture"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        let snapshot = store.open_pending_observation(publication.id).unwrap();
+
+        store.clear_selection("clipboard").unwrap();
+
+        assert!(store.acknowledge_observation(publication.id,).unwrap());
+
+        assert!(store.open_pending_observation(publication.id,).is_err());
+
+        let mut output = Vec::new();
+
+        snapshot.paste(None, &mut output).unwrap();
+
+        assert_eq!(output, b"retained reader fixture",);
+    }
+
+    #[test]
+    fn enumeration_recovers_committed_preparation() {
+        let (directory, store, id) = fixture();
+
+        prepare_committed(directory.path());
+
+        assert_eq!(store.pending_observations().unwrap(), vec![id],);
+
+        assert_pending(directory.path(), id);
+    }
+
+    #[test]
+    fn pending_bundle_preserves_representations() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 128);
+
+        let bundle = store
+            .copy_bundle(
+                "clipboard",
+                vec![
+                    ("text/plain".parse().unwrap(), &b"plain fixture"[..]),
+                    ("text/html".parse().unwrap(), &b"<b>fixture</b>"[..]),
+                ],
+            )
+            .unwrap();
+
+        store.clear_selection("clipboard").unwrap();
+
+        let snapshot = store.open_pending_observation(bundle.id).unwrap();
+
+        assert_eq!(snapshot.media_types().len(), 2,);
+
+        let requested = "text/html".parse().unwrap();
+
+        let mut output = Vec::new();
+
+        snapshot.paste(Some(&requested), &mut output).unwrap();
+
+        assert_eq!(output, b"<b>fixture</b>",);
+    }
+
+    #[test]
+    fn acknowledgement_releases_retention_budget() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 1);
+
+        let first = store
+            .copy_selection("clipboard", &b"first"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        store.acknowledge_observation(first.id).unwrap();
+
+        let second = store
+            .copy_selection("clipboard", &b"second"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        assert_eq!(store.pending_observations().unwrap(), vec![second.id],);
+    }
+
+    #[test]
+    fn pending_identity_substitution_is_rejected() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        let other = PayloadId::generate().unwrap();
+
+        assert_ne!(other, id);
+
+        fs::copy(root.join(CLIPBOARD), root.join(pending_entry(other))).unwrap();
+
+        assert!(store.open_pending_observation(other).is_err());
+
+        assert!(store.acknowledge_observation(other).is_err());
+
+        assert!(store.pending_observations().is_err());
+
+        assert!(root.join(pending_entry(other)).exists());
+    }
+
+    #[test]
+    fn pending_symlink_is_rejected_and_preserved() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        symlink(root.join(CLIPBOARD), root.join(pending_entry(id))).unwrap();
+
+        assert!(store.open_pending_observation(id).is_err());
+
+        assert!(store.acknowledge_observation(id).is_err());
+
+        assert!(
+            fs::symlink_metadata(root.join(pending_entry(id)),)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn unexplained_pending_hard_link_is_rejected() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::copy(root.join(CLIPBOARD), root.join(pending_entry(id))).unwrap();
+
+        fs::hard_link(root.join(pending_entry(id)), root.join("unexpected-link")).unwrap();
+
+        assert!(store.open_pending_observation(id).is_err());
+
+        assert!(store.acknowledge_observation(id).is_err());
+    }
+
+    #[test]
+    fn concurrent_acknowledgements_have_one_removal() {
+        let (directory, store, _) = fixture();
+
+        enable_policy(directory.path(), 1_048_576, 128);
+
+        let publication = store
+            .copy_selection(
+                "clipboard",
+                &b"concurrent acknowledgement"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        let id = publication.id;
+
+        let removed = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| store.acknowledge_observation(id).unwrap()))
+                .collect();
+
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .filter(|removed| *removed)
+                .count()
+        });
+
+        assert_eq!(removed, 1);
+
+        assert!(store.pending_observations().unwrap().is_empty());
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
     }
 
     #[test]

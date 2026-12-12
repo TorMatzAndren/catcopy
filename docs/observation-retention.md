@@ -267,3 +267,57 @@ delivery and acknowledgement are qualified.
 
 The numerical test budgets are synthetic fixtures,
 not production defaults or clipboard size limits.
+
+## CC1-09B.2D.2: Pending delivery interface
+
+StoreDirectory exposes three independent operations:
+
+    pending_observations()
+    open_pending_observation(id)
+    acknowledge_observation(id)
+
+Pending access first recovers interrupted publication
+transactions under the existing selection mutation lock.
+
+Each pending inode is validated for regular file type,
+ownership, private permissions and authorized link count.
+
+A second link must correspond to the current
+clipboard inode.
+
+The stored publication identity must match its
+pending namespace identity.
+
+Retrieved descriptors remain valid after selection
+replacement, clearing and acknowledgement.
+
+Payload streaming occurs outside the mutation lock.
+
+Acknowledgement removes only the pending evidence link.
+
+Repeated acknowledgement is harmless.
+
+Corrupt or substituted pending evidence is rejected
+rather than silently removed.
+
+The caller is responsible for confirming successful
+Register ingestion before acknowledgement.
+
+Multiple consumers may acquire the same publication.
+Canonical Register receipts provide ingestion
+idempotency; retrieval is not an exclusive claim.
+
+Enumeration currently returns deterministic identity
+order, not publication chronology.
+
+Enumeration validates stored structure, not fresh
+payload integrity.
+
+A malformed pending entry currently prevents a
+successful complete enumeration. Individual valid
+identities remain independently addressable.
+
+Chronological metadata, explicit publication exclusion
+and CLI delivery interfaces remain outstanding.
+
+Production retention remains disabled.
