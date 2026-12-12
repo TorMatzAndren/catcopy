@@ -46,8 +46,14 @@ impl StoreDirectory {
     pub fn open_selection_snapshot(&self, name: &str) -> io::Result<SelectionSnapshot> {
         let entry = selection_entry(name)?;
 
-        let mut file = self.open_payload_file(&entry, false)?;
+        let file = self.open_payload_file(&entry, false)?;
 
+        Self::decode_selection_snapshot(file)
+    }
+
+    pub(crate) fn decode_selection_snapshot(
+        mut file: std::fs::File,
+    ) -> io::Result<SelectionSnapshot> {
         let mut signature = [0_u8; 4];
 
         file.read_exact(&mut signature)?;

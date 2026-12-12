@@ -51,7 +51,7 @@ impl StoreDirectory {
     ///
     /// Independent open descriptions provide serialization
     /// between threads as well as separate processes.
-    fn selection_lock(&self) -> io::Result<OwnedFd> {
+    pub(crate) fn selection_lock(&self) -> io::Result<OwnedFd> {
         let descriptor = openat(
             self,
             ".",

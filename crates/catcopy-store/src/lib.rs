@@ -39,3 +39,5 @@ pub use selection_events::{SelectionEvent, SelectionSubscription};
 
 mod batch;
 pub use batch::{BatchReader, BatchStore};
+
+mod observation_retention;

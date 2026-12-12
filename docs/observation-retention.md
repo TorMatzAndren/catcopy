@@ -91,3 +91,41 @@ does not establish power-loss durability.
 Runtime tmpfs retention survives process failure,
 but not destruction of the runtime filesystem or
 machine reboot.
+
+## CC1-09B.2C.1: Native recovery foundation
+
+Native Rust recovery shares the existing
+selection mutation lock.
+
+Recovery independently validates preparation type,
+ownership, permissions and link count.
+
+Every additional preparation link must correspond
+to the exact staging or current clipboard inode.
+
+An unexplained link, excessive links, symbolic
+link or insecure permission causes rejection.
+
+Committed preparations are decoded using existing
+native snapshot format validation and promoted
+under their publication identity.
+
+Uncommitted preparations are discarded.
+
+Existing pending evidence is never overwritten by
+cooperating recovery operations.
+
+Ordinary payload link validation remains unchanged.
+
+The recovery interface is not yet invoked by
+ordinary selection publication, clearing or reading.
+
+No retention is enabled by this checkpoint.
+
+A retained current selection still requires the
+next checkpoint's scoped reader validation before
+it can participate in normal clipboard operation.
+
+The recovery interface is qualified independently
+using synthetic namespace states. Process termination
+ordering remains covered by the filesystem model.
