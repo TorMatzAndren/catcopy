@@ -1023,3 +1023,53 @@ It is not a secure-erasure or confidentiality claim.
 
 Production databases and running desktop components
 are not used by the acceptance fixture.
+
+## Actual publisher process interruption
+
+The unmodified compiled release executable is
+interrupted using parent-owned Linux ptrace.
+
+System-call exit stops and the actual isolated
+filesystem namespace identify interruption boundaries.
+
+The acceptance fixture does not inject production
+failpoints, modify publisher code or emulate the
+Rust transaction implementation.
+
+Nine ordinary and four private interruption
+boundaries are exercised on both runtime tmpfs
+and secure ext4 storage.
+
+Twenty-six actual publisher SIGKILL interruptions
+are qualified.
+
+Uncommitted candidates are discarded. Committed
+ordinary selections retain exact payloads and
+recoverable observation evidence.
+
+Chronology preparation and promotion recover
+without inventing publication timestamps.
+
+Uncommitted sequence reservations may leave gaps.
+
+Committed private selections preserve inode-bound
+privacy and create no historical observation or
+chronology record.
+
+Existing historical evidence remains unchanged.
+
+Repeated recovery is idempotent. Subsequent
+ordinary publication and acknowledgement remain
+operational.
+
+The ptrace fixture is qualification-only and
+currently targets Linux x86-64.
+
+This establishes process-termination recovery,
+not sudden power-loss durability or recovery from
+arbitrary filesystem corruption.
+
+The matrix exercises native typed single-payload
+publication and the shared selection transaction.
+
+Production activation remains outstanding.
