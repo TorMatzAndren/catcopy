@@ -893,3 +893,62 @@ The additive native reader interface is available
 for subsequent reuse where appropriate.
 
 Existing production executables remain unchanged.
+
+## CC1-11G.3A — Concurrent transfer isolation
+
+The native publication identity tracked by unified
+synchronization is the actual submitted publication
+identity, rather than an earlier selection lookup.
+
+Actual KWin qualification exercises an outgoing
+16 MiB representation with a backpressured wl-paste
+recipient.
+
+Recipient output remains unread while the adapter
+serves an independent paste and acquires a replacement
+external graphical publication.
+
+The original outgoing transfer retains its original
+publication bytes across graphical ownership changes.
+
+Resuming the recipient does not replace the newer
+native selection or create a historical observation.
+
+Recipient disconnection releases its transfer
+descriptors without terminating the adapter.
+
+A final ordinary native publication converges on the
+graphical clipboard.
+
+Historical verification permits only the deliberate
+ordinary publications. Private source publications
+remain excluded.
+
+Descriptor counts are compared at corresponding stable
+single-representation publication states.
+
+After concurrent transfer recovery, the adapter
+returns to its single-threaded event-driven idle state.
+
+This is actual compositor qualification of controlled
+concurrent transfer scenarios, not an exhaustive
+proof of all possible interleavings.
+
+No new dependency, storage format, background worker
+or resident service is introduced.
+
+Existing production executables remain unchanged.
+
+### Concurrent acceptance evidence
+
+Baseline adapter descriptors: 7
+Stalled recipient stdout: 65536 / 65536 bytes
+Adapter descriptors during transfer: 9
+Independent 16 MiB paste: 0.019347s
+Resumed outgoing transfer: 16777216 bytes 0.015047s
+Original retained SHA-256: 341aacac661ccb210720bedaa9ead5d668fe5ea41a73532fc147c71e34040df1
+Final adapter descriptors: 7
+Final idle CPU ticks: 0
+Final idle context switches: 0
+Final threads: 1
+Final RSS: 2744 kB

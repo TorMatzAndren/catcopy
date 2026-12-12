@@ -565,7 +565,7 @@ fn publish(
     store: &StoreDirectory,
     clear: bool,
     state: &mut State,
-) -> Result<()> {
+) -> Result<Option<catcopy_core::PayloadId>> {
     let Some(publication) = Publication::prepare(store)? else {
         if clear {
             state.ownership.clear();
@@ -582,7 +582,7 @@ fn publish(
             }
         }
 
-        return Ok(());
+        return Ok(None);
     };
 
     let id = publication.id;
@@ -627,7 +627,7 @@ fn publish(
 
     state.check()?;
 
-    Ok(())
+    Ok(Some(id))
 }
 
 fn request_representation(offer: &Offer, media: String, writer: OwnedFd) {
@@ -689,7 +689,7 @@ fn transfer_loop(
     let mut completed = false;
 
     if provide && (!synchronize || state.clipboard.is_none()) {
-        publish(manager, device, &handle, &store, false, state)?;
+        native_seen = publish(manager, device, &handle, &store, false, state)?;
     }
 
     state.emit("ready");
@@ -717,13 +717,11 @@ fn transfer_loop(
                 capture = None;
                 completed = false;
 
-                native_seen = actual;
-
                 // Do not acquire the superseded graphical
                 // offer while our replacement is pending.
                 observed_generation = Some(state.generation);
 
-                publish(manager, device, &handle, &store, true, state)?;
+                native_seen = publish(manager, device, &handle, &store, true, state)?;
 
                 state.check()?;
             }

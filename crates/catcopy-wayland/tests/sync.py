@@ -1062,6 +1062,372 @@ with tempfile.TemporaryDirectory(
         print("PASS: Retained bundle privacy preserved")
         print("PASS: Rapid private replacements create no history")
 
+
+        print("===== CONCURRENT TRANSFER ISOLATION =====")
+
+        import array
+        import fcntl
+        import termios
+
+        def descriptor_count():
+            return len(
+                list(
+                    (
+                        Path("/proc")
+                        / str(observer.pid)
+                        / "fd"
+                    ).iterdir()
+                )
+            )
+
+        def available_bytes(process):
+            count = array.array("i", [0])
+
+            fcntl.ioctl(
+                process.stdout.fileno(),
+                termios.FIONREAD,
+                count,
+                True,
+            )
+
+            return count[0]
+
+        history_before = pending_entries()
+
+        # Larger than ordinary kernel pipe capacities.
+        # The recipient cannot complete without the
+        # acceptance process consuming its stdout.
+        original = bytes(range(256)) * 65536
+
+        cc(
+            "--copy",
+            "--private",
+            "--mime", "application/octet-stream",
+            data=original,
+        )
+
+        original_id = identity()
+
+        expect_publication(original_id)
+        expect_echo_suppression()
+
+        graphical_exact(original)
+
+        settled(original_id, original)
+
+        baseline_fds = descriptor_count()
+
+        print(
+            "Baseline adapter descriptors:",
+            baseline_fds,
+        )
+
+        recipient = start(
+            [
+                "wl-paste",
+                "--no-newline",
+                "--type", "application/octet-stream",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        deadline = time.monotonic() + 5
+
+        while available_bytes(recipient) == 0:
+            assert recipient.poll() is None
+            assert observer.poll() is None
+            assert time.monotonic() < deadline
+
+            time.sleep(0.02)
+
+        # No reads from the recipient until after
+        # the independent transfer and acquisition.
+        time.sleep(0.2)
+
+        assert recipient.poll() is None
+
+        buffered = available_bytes(recipient)
+
+        capacity = fcntl.fcntl(
+            recipient.stdout.fileno(),
+            fcntl.F_GETPIPE_SZ,
+        )
+
+        assert 0 < buffered <= capacity
+
+        print(
+            "Stalled recipient stdout:",
+            buffered,
+            "/",
+            capacity,
+            "bytes",
+        )
+
+        active_fds = descriptor_count()
+
+        print(
+            "Adapter descriptors during transfer:",
+            active_fds,
+        )
+
+        assert active_fds > baseline_fds, (
+            "Outgoing transfer not observed in adapter",
+            baseline_fds,
+            active_fds,
+        )
+
+        print("PASS: Actual outgoing recipient stalled")
+
+        print("===== INDEPENDENT CONCURRENT PASTE =====")
+
+        started = time.monotonic()
+
+        graphical_exact(original)
+
+        elapsed = time.monotonic() - started
+
+        assert recipient.poll() is None
+
+        assert observer.poll() is None
+
+        print(
+            "Independent 16 MiB paste:",
+            f"{elapsed:.6f}s",
+        )
+
+        print("PASS: Stalled recipient does not block independent paste")
+
+        print("===== INCOMING ACQUISITION DURING OUTGOING STALL =====")
+
+        incoming = (
+            b"Independent incoming graphical publication"
+        )
+
+        owner = copy(
+            incoming,
+            "application/octet-stream",
+        )
+
+        incoming_id = expect_import(incoming)
+
+        assert incoming_id != original_id
+
+        settled(incoming_id, incoming)
+
+        assert owner.poll() is None
+
+        assert observer.poll() is None
+
+        assert recipient.poll() is None
+
+        verify_retained(
+            incoming_id,
+            history_before,
+        )
+
+        graphical_exact(incoming)
+
+        print("PASS: Incoming publication acquired during outgoing stall")
+        print("PASS: Incoming publication retained exactly once")
+
+        print("===== RESUME ORIGINAL OUTGOING TRANSFER =====")
+
+        started = time.monotonic()
+
+        output, error = recipient.communicate(
+            timeout=10,
+        )
+
+        elapsed = time.monotonic() - started
+
+        assert recipient.returncode == 0, error
+
+        assert output == original, (
+            "Retained outgoing publication changed",
+            len(output),
+            len(original),
+        )
+
+        print(
+            "Resumed outgoing transfer:",
+            len(output),
+            "bytes",
+            f"{elapsed:.6f}s",
+        )
+
+        print(
+            "Original retained SHA-256:",
+            hashlib.sha256(output).hexdigest(),
+        )
+
+        settled(incoming_id, incoming)
+
+        assert pending_entries() == (
+            history_before
+            | {
+                entry
+                for entry in pending_entries()
+                if incoming_id.encode() in entry
+            }
+        )
+
+        print("PASS: Active outgoing transfer retains original bytes")
+        print("PASS: Resumed transfer cannot overwrite newer selection")
+
+        print("===== RECIPIENT DISCONNECTION =====")
+
+        cc(
+            "--copy",
+            "--private",
+            "--mime", "application/octet-stream",
+            data=original,
+        )
+
+        disconnect_id = identity()
+
+        expect_publication(disconnect_id)
+        expect_echo_suppression()
+
+        graphical_exact(original)
+
+        settled(disconnect_id, original)
+
+        before_disconnect = descriptor_count()
+
+        abandoned = start(
+            [
+                "wl-paste",
+                "--no-newline",
+                "--type", "application/octet-stream",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        deadline = time.monotonic() + 5
+
+        while available_bytes(abandoned) == 0:
+            assert abandoned.poll() is None
+            assert time.monotonic() < deadline
+
+            time.sleep(0.02)
+
+        time.sleep(0.2)
+
+        assert abandoned.poll() is None
+
+        assert descriptor_count() > before_disconnect
+
+        terminate(abandoned)
+
+        abandoned.stdout.close()
+        abandoned.stderr.close()
+
+        deadline = time.monotonic() + 5
+
+        while descriptor_count() > before_disconnect:
+            assert observer.poll() is None
+            assert time.monotonic() < deadline, (
+                descriptor_count(),
+                before_disconnect,
+            )
+
+            time.sleep(0.02)
+
+        graphical_exact(original)
+
+        settled(disconnect_id, original)
+
+        print("PASS: Recipient disconnection releases transfer descriptors")
+        print("PASS: Provider remains operational after recipient failure")
+
+        print("===== FINAL STABLE PUBLICATION =====")
+
+        final_payload = b"Final concurrent qualification fixture"
+
+        final_id = publish(final_payload)
+
+        expect_publication(final_id)
+        expect_echo_suppression()
+
+        graphical_exact(final_payload)
+
+        settled(final_id, final_payload)
+
+        assert observer.poll() is None
+
+        history_after = pending_entries()
+
+        assert history_before <= history_after
+
+        added = history_after - history_before
+
+        assert len(added) == 2, added
+
+        assert any(
+            incoming_id.encode() in entry
+            for entry in added
+        )
+
+        assert any(
+            final_id.encode() in entry
+            for entry in added
+        )
+
+        assert all(
+            original_id.encode() not in entry
+            and disconnect_id.encode() not in entry
+            for entry in history_after
+        )
+
+        assert descriptor_count() <= baseline_fds
+
+        print(
+            "Final adapter descriptors:",
+            descriptor_count(),
+        )
+
+        print("PASS: Concurrent transfers create no duplicate or private history")
+        print("PASS: No observed descriptor accumulation")
+
+        print("===== FINAL EVENT-DRIVEN IDLE =====")
+
+        time.sleep(0.2)
+
+        before_cpu, before_switches, _ = sample()
+
+        time.sleep(2)
+
+        after_cpu, after_switches, status = sample()
+
+        assert before_cpu == after_cpu
+
+        assert before_switches == after_switches
+
+        assert status["Threads"].strip() == "1"
+
+        print("Final idle CPU ticks: 0")
+        print("Final idle context switches: 0")
+        print("Final threads:", status["Threads"].strip())
+        print("Final RSS:", status["VmRSS"].strip())
+
+        for line in (
+            Path("/proc")
+            / str(observer.pid)
+            / "smaps_rollup"
+        ).read_text().splitlines():
+
+            if line.startswith((
+                "Pss:",
+                "Private_Dirty:",
+            )):
+                print(line)
+
+        print("PASS: Concurrent interruption recovery returns to idle")
+
         print("===== BIDIRECTIONAL SYNCHRONIZATION ACCEPTED =====")
 
     finally:
