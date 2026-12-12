@@ -5,6 +5,7 @@
 //! The native and X11 event sources share a
 //! descriptor-driven event loop.
 
+mod incremental;
 mod owner;
 mod provider;
 
@@ -171,14 +172,20 @@ fn observe(provide: bool) -> Result<()> {
             continue;
         }
 
+        if let Some(owner) = owner.as_mut() {
+            owner.expire_transfers(&connection);
+        }
+
         connection.flush()?;
+
+        let timeout = owner.as_ref().and_then(owner::Owner::timeout);
 
         let mut descriptors = [
             PollFd::new(connection.stream(), PollFlags::IN),
             PollFd::new(&subscription, PollFlags::IN),
         ];
 
-        match poll(&mut descriptors, None) {
+        match poll(&mut descriptors, timeout.as_ref()) {
             Ok(_) => {}
 
             Err(rustix::io::Errno::INTR) => {

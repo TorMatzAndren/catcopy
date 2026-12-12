@@ -178,9 +178,27 @@ impl Publication {
         self.targets.keys().copied()
     }
 
+    /// Retain the requested representation independently
+    /// of subsequent clipboard replacement.
+    ///
+    /// Consumers must use positional reads because cloned
+    /// descriptors share the underlying seek position.
+    pub fn retain(&self, target: Atom) -> io::Result<Option<(File, u64)>> {
+        let Some(index) = self.targets.get(&target) else {
+            return Ok(None);
+        };
+
+        let representation = &self.representations[*index];
+
+        Ok(Some((
+            representation.file.try_clone()?,
+            representation.size,
+        )))
+    }
+
     /// Direct X11 transfers are bounded by the server
-    /// request size. Large transfers will use INCR
-    /// in a subsequent interoperability milestone.
+    /// request size. Larger representations use
+    /// the independent incremental transfer engine.
     pub fn direct(&mut self, target: Atom, maximum: usize) -> io::Result<Option<(Atom, Vec<u8>)>> {
         let Some(index) = self.targets.get(&target) else {
             return Ok(None);

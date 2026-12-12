@@ -102,3 +102,49 @@ This implementation is not production-ready.
 
 Production graphical clipboard contents, ClipboardBytes,
 Register history and installed CatCopy remain untouched.
+
+## CC1-08B.3B.2: Outgoing incremental transport
+
+Large clipboard representations are transmitted
+using X11 INCR rather than refused at the direct
+transfer threshold.
+
+Each transfer retains the original anonymous
+representation descriptor and its independent
+logical offset.
+
+Positional reads avoid shared seek-position races.
+
+Incremental transfer chunks are bounded at 64 KiB,
+subject to the server's request capacity.
+
+The representation length and transfer offset use
+64-bit values. The 32-bit INCR announcement is a
+lower bound and saturates where necessary.
+
+Transfer completion uses a zero-length property
+of the original representation type.
+
+Requestor destruction and inactivity release
+outstanding transfer resources.
+
+The provisional inactivity interval is 30 seconds.
+This is a stalled-transfer resource lifetime policy,
+not a payload size limit or total transfer duration.
+
+The event loop uses a deadline only while
+incremental transfers remain active.
+
+Initial acceptance covers exact 16 MiB text and
+binary transport, concurrent recipients, unchanged
+native content, and existing direct operations.
+
+An initial missing RequestConnection trait import
+was corrected without modifying transfer semantics.
+
+Controlled slow-recipient, publication replacement,
+abandonment and provider idle-resource qualification
+remain outstanding.
+
+Native core and production installations remain
+unchanged.

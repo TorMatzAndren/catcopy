@@ -3,7 +3,7 @@
 //! Timestamp acquisition is part of the ordinary
 //! event loop, not a nested event-consuming loop.
 
-use crate::{Result, provider::Publication};
+use crate::{Result, incremental::Transfers, provider::Publication};
 
 use catcopy_store::StoreDirectory;
 
@@ -33,6 +33,7 @@ pub struct Owner {
     publication: Option<Publication>,
     pending: Option<Publication>,
     clock_pending: bool,
+    transfers: Transfers,
 }
 
 impl Owner {
@@ -59,6 +60,7 @@ impl Owner {
             publication: None,
             pending: None,
             clock_pending: false,
+            transfers: Transfers::new(connection, window)?,
         })
     }
 
@@ -212,6 +214,14 @@ impl Owner {
         Ok(())
     }
 
+    pub fn expire_transfers(&mut self, connection: &RustConnection) {
+        self.transfers.expire(connection);
+    }
+
+    pub fn timeout(&self) -> Option<rustix::event::Timespec> {
+        self.transfers.timeout()
+    }
+
     pub fn handle(
         &mut self,
         connection: &RustConnection,
@@ -225,6 +235,19 @@ impl Owner {
                     && self.clock_pending =>
             {
                 self.clock_ready(connection, store, event.time)?;
+            }
+
+            Event::PropertyNotify(event) if event.state == xproto::Property::DELETE => {
+                if let Err(error) =
+                    self.transfers
+                        .property_deleted(connection, event.window, event.atom)
+                {
+                    eprintln!("catcopy-x11: incremental transfer failed: {error}");
+                }
+            }
+
+            Event::DestroyNotify(event) => {
+                self.transfers.destroyed(event.window);
             }
 
             Event::SelectionClear(event) if event.selection == self.clipboard => {
@@ -269,6 +292,7 @@ impl Owner {
 
         if request.owner == self.window
             && request.selection == self.clipboard
+            && !self.transfers.contains(request.requestor, property)
             && let Some(publication) = self.publication.as_mut()
         {
             let result: Result<bool> = (|| {
@@ -324,6 +348,16 @@ impl Owner {
                     return Ok(true);
                 }
 
+                if let Some(representation) = publication.retain(request.target)? {
+                    return self.transfers.begin(
+                        connection,
+                        request.requestor,
+                        property,
+                        request.target,
+                        representation,
+                    );
+                }
+
                 Ok(false)
             })();
 
@@ -347,9 +381,16 @@ impl Owner {
             property: delivered,
         };
 
-        connection
+        let notification = connection
             .send_event(false, request.requestor, EventMask::NO_EVENT, response)?
-            .check()?;
+            .check();
+
+        if let Err(error) = notification {
+            self.transfers
+                .cancel(connection, request.requestor, property);
+
+            return Err(error.into());
+        }
 
         connection.flush()?;
 

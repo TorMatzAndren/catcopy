@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(
                 env=env,
                 input=data,
                 capture_output=True,
-                timeout=5,
+                timeout=10,
             )
 
             assert (
@@ -274,25 +274,81 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Native replacement updates conventional clipboard")
 
-        large = b"x" * (512 * 1024)
+        import hashlib
+        import concurrent.futures
+
+        large = (
+            b"Jarri incremental clipboard\n"
+            * 700000
+        )[:16 * 1024 * 1024]
+
+        assert len(large) == 16 * 1024 * 1024
+
+        started = time.monotonic()
 
         publish(large)
 
-        command(
-            "xclip",
-            "-selection", "clipboard",
-            "-target", "UTF8_STRING",
-            "-out",
-            success=False,
+        received = paste("UTF8_STRING")
+
+        elapsed = time.monotonic() - started
+
+        assert received == large
+
+        print(
+            "Text publication and paste:",
+            f"{elapsed:.3f} s",
         )
+
+        print(
+            "Effective throughput:",
+            f"{16 / elapsed:.2f} MiB/s",
+        )
+
+        print(
+            "SHA-256:",
+            hashlib.sha256(received).hexdigest(),
+        )
+
+        print("PASS: Exact 16 MiB incremental text transfer")
+
+        large_binary = bytes(range(256)) * 65536
+
+        publish(
+            large_binary,
+            "application/octet-stream",
+        )
+
+        assert paste(
+            "application/octet-stream"
+        ) == large_binary
+
+        print("PASS: Exact 16 MiB incremental binary transfer")
+
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=4,
+        ) as executor:
+            readers = [
+                executor.submit(
+                    paste,
+                    "application/octet-stream",
+                )
+                for _ in range(4)
+            ]
+
+            for reader in readers:
+                assert reader.result(
+                    timeout=10,
+                ) == large_binary
+
+        print("PASS: Four concurrent recipients retain independent offsets")
 
         assert command(
             native, "--paste"
-        ) == large
+        ) == large_binary
 
         assert provider.poll() is None
 
-        print("PASS: Oversized direct requests refused without truncation")
+        print("PASS: Incremental transfers preserve native publication")
 
         publish(b"provider remains responsive")
 
