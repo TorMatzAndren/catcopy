@@ -97,6 +97,8 @@ fn drain_native(
         return Ok(false);
     }
 
+    let cleared = events.contains(&SelectionEvent::Cleared);
+
     for event in events {
         if event == SelectionEvent::Invalidated {
             return Err("Native selection subscription invalidated".into());
@@ -112,7 +114,25 @@ fn drain_native(
     };
 
     if !imported && let Some(owner) = owner.as_mut() {
-        owner.refresh(connection, store)?;
+        // Only unified mode propagates an explicit
+        // native clear to an externally owned selection.
+        let explicit_clear = if cleared && acquisition.is_some() {
+            match store.open_selection_snapshot("clipboard") {
+                Ok(_) => false,
+
+                Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            false
+        };
+
+        if explicit_clear {
+            owner.clear_graphical(connection)?;
+        } else {
+            owner.refresh(connection, store)?;
+        }
     }
 
     Ok(true)

@@ -397,3 +397,36 @@ Canonical ClipboardBytes and Register history
 remain unchanged.
 
 No production installation is performed.
+
+## CC1-08B.5C.2: Explicit unified clipboard clearing
+
+An observed native clipboard clear in unified
+synchronization mode releases conventional X11
+CLIPBOARD ownership, including external ownership.
+
+An absent native selection at adapter startup is
+not interpreted as an explicit clear operation.
+
+A subsequent native publication or validated
+external ownership change can supersede a pending
+graphical clear.
+
+Graphical release uses a server-generated timestamp.
+
+Independent acquisition mode retains its existing
+non-owning behaviour.
+
+The native storage engine, CLI and storage formats
+remain unchanged.
+
+Clearing the current user selection does not delete
+historical observations, affect other named
+selections or modify X11 PRIMARY.
+
+Acceptance covers ordinary explicit clearing with
+adapter-owned and externally owned selections.
+
+Concurrent clear ordering, idempotent native clears
+when the selection is already absent, and actual
+clipboard-manager persistence behaviour remain
+outside this initial qualification.

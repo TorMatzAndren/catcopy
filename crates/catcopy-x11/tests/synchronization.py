@@ -559,6 +559,52 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Native clear releases bridge-owned graphical clipboard")
 
+        external_copy(
+            b"externally owned clear fixture"
+        )
+
+        assert owner() != bridge_owner
+        assert owner() != 0
+
+        command(native, "--clear")
+
+        wait_event(
+            lambda event:
+                event == b"native cleared"
+        )
+
+        wait_event(
+            lambda event:
+                event.startswith(b"x11 owner=0 ")
+        )
+
+        assert owner() == 0
+
+        command(
+            native,
+            "--paste",
+            success=False,
+        )
+
+        command(
+            "xclip",
+            "-selection", "clipboard",
+            "-out",
+            success=False,
+        )
+
+        events = collect_events()
+
+        assert not any(
+            event.startswith(b"imported ")
+            for event in events
+        )
+
+        assert not list(store.iterdir())
+
+        print("PASS: Native clear releases externally owned graphical clipboard")
+        print("PASS: Explicit clear does not reimport previous content")
+
         # Measure actual unified adapter with a
         # retained native publication.
         native_copy(

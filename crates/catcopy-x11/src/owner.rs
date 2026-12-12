@@ -33,6 +33,7 @@ pub struct Owner {
     publication: Option<Publication>,
     pending: Option<Publication>,
     clock_pending: bool,
+    explicit_clear: bool,
     transfers: Transfers,
 }
 
@@ -60,6 +61,7 @@ impl Owner {
             publication: None,
             pending: None,
             clock_pending: false,
+            explicit_clear: false,
             transfers: Transfers::new(connection, window)?,
         })
     }
@@ -86,6 +88,17 @@ impl Owner {
         Ok(())
     }
 
+    /// Propagate an observed explicit native clear.
+    ///
+    /// Merely encountering an absent native selection
+    /// at startup must not clear an external clipboard.
+    pub fn clear_graphical(&mut self, connection: &RustConnection) -> Result<()> {
+        self.pending = None;
+        self.explicit_clear = true;
+
+        self.request_clock(connection)
+    }
+
     pub fn refresh(&mut self, connection: &RustConnection, store: &StoreDirectory) -> Result<()> {
         let current = match store.open_selection_snapshot("clipboard") {
             Ok(snapshot) => Some(snapshot.id()),
@@ -106,6 +119,10 @@ impl Owner {
 
             return Ok(());
         }
+
+        // A subsequent native publication supersedes
+        // a pending explicit clear.
+        self.explicit_clear = false;
 
         if current == self.publication.as_ref().map(|publication| publication.id) {
             self.pending = None;
@@ -147,6 +164,8 @@ impl Owner {
         timestamp: u32,
     ) -> Result<()> {
         self.clock_pending = false;
+
+        let explicit_clear = std::mem::take(&mut self.explicit_clear);
 
         if let Some(publication) = self.pending.take() {
             let current = store.open_selection_snapshot("clipboard");
@@ -196,7 +215,7 @@ impl Owner {
                         .reply()?
                         .owner;
 
-                    if owner == self.window {
+                    if owner == self.window || (explicit_clear && owner != x11rb::NONE) {
                         connection
                             .set_selection_owner(x11rb::NONE, self.clipboard, timestamp)?
                             .check()?;
@@ -231,6 +250,7 @@ impl Owner {
         self.pending = None;
         self.publication = None;
         self.clock_pending = false;
+        self.explicit_clear = false;
     }
 
     pub fn handle(
