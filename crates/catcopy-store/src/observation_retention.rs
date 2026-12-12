@@ -99,6 +99,49 @@ fn open_prepared(store: &StoreDirectory) -> io::Result<Option<(File, Stat)>> {
 }
 
 impl StoreDirectory {
+    /// Open a clipboard inode under the existing
+    /// selection lock. The caller retains the lock
+    /// until namespace validation is complete.
+    pub(crate) fn open_retained_clipboard_locked(&self) -> io::Result<crate::SelectionSnapshot> {
+        let descriptor = openat(
+            self,
+            CLIPBOARD,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+
+        let stat = fstat(&descriptor)?;
+
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+            || stat.st_uid != geteuid().as_raw()
+            || stat.st_mode & 0o7777 != 0o600
+            || !(1..=2).contains(&stat.st_nlink)
+        {
+            return Err(denied("Invalid retained clipboard inode"));
+        }
+
+        let snapshot = Self::decode_selection_snapshot(File::from(descriptor))?;
+
+        let entry = pending_entry(snapshot.id());
+
+        let retained_matches =
+            optional_stat(self, &entry)?.is_some_and(|other| same_inode(&stat, &other));
+
+        let prepared_matches =
+            optional_stat(self, PREPARED)?.is_some_and(|other| same_inode(&stat, &other));
+
+        let explained_links =
+            1 + if retained_matches { 1 } else { 0 } + if prepared_matches { 1 } else { 0 };
+
+        if stat.st_nlink != explained_links {
+            return Err(denied("Unexplained clipboard retention links"));
+        }
+
+        Ok(snapshot)
+    }
+}
+
+impl StoreDirectory {
     /// Recover interrupted observation preparation.
     ///
     /// Does not enable history retention.
@@ -295,6 +338,139 @@ mod tests {
         assert_eq!(fs::read(&pending).unwrap(), b"existing pending evidence",);
 
         assert!(root.join(PREPARED).exists());
+    }
+
+    #[test]
+    fn retained_clipboard_snapshot_is_readable() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(id))).unwrap();
+
+        let snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        assert_eq!(snapshot.id(), id);
+
+        let mut output = Vec::new();
+
+        snapshot.paste(None, &mut output).unwrap();
+
+        assert_eq!(output, b"synthetic clipboard fixture",);
+    }
+
+    #[test]
+    fn prepared_clipboard_snapshot_is_readable() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(PREPARED)).unwrap();
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
+
+        store.recover_observations().unwrap();
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
+    }
+
+    #[test]
+    fn wrong_pending_identity_is_rejected() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        let other = PayloadId::generate().unwrap();
+
+        assert_ne!(other, id);
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(other))).unwrap();
+
+        assert!(store.open_selection_snapshot("clipboard").is_err());
+    }
+
+    #[test]
+    fn retained_snapshot_survives_acknowledgement() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        let pending = root.join(pending_entry(id));
+
+        fs::hard_link(root.join(CLIPBOARD), &pending).unwrap();
+
+        let snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        {
+            let _lock = store.selection_lock().unwrap();
+
+            fs::remove_file(pending).unwrap();
+        }
+
+        assert_eq!(fs::metadata(root.join(CLIPBOARD)).unwrap().nlink(), 1,);
+
+        let mut output = Vec::new();
+
+        snapshot.paste(None, &mut output).unwrap();
+
+        assert_eq!(output, b"synthetic clipboard fixture",);
+    }
+
+    #[test]
+    fn retained_bundle_snapshot_is_readable() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        let index = store
+            .copy_bundle(
+                "clipboard",
+                vec![
+                    ("text/plain".parse().unwrap(), &b"plain fixture"[..]),
+                    ("text/html".parse().unwrap(), &b"<b>fixture</b>"[..]),
+                ],
+            )
+            .unwrap();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(index.id))).unwrap();
+
+        let snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        assert_eq!(snapshot.id(), index.id);
+        assert_eq!(snapshot.media_types().len(), 2);
+
+        let requested = "text/html".parse().unwrap();
+
+        let mut output = Vec::new();
+
+        snapshot.paste(Some(&requested), &mut output).unwrap();
+
+        assert_eq!(output, b"<b>fixture</b>",);
+    }
+
+    #[test]
+    fn other_named_selection_links_remain_forbidden() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        let metadata = store
+            .copy_selection("internal", &b"internal fixture"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        fs::hard_link(
+            root.join(".selection-name-internal"),
+            root.join(pending_entry(metadata.id)),
+        )
+        .unwrap();
+
+        assert!(store.open_selection_snapshot("internal").is_err());
+    }
+
+    #[test]
+    fn third_clipboard_link_remains_forbidden() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(id))).unwrap();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join("unexpected-link")).unwrap();
+
+        assert!(store.open_selection_snapshot("clipboard").is_err());
     }
 
     #[test]

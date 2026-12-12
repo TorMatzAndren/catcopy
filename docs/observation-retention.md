@@ -129,3 +129,35 @@ it can participate in normal clipboard operation.
 The recovery interface is qualified independently
 using synthetic namespace states. Process termination
 ordering remains covered by the filesystem model.
+
+## CC1-09B.2C.2: Scoped retained clipboard readers
+
+Unified clipboard snapshot acquisition validates
+the current inode under the selection mutation lock.
+
+A second link is accepted only when accounted for
+by the exact pending publication identity or the
+prepared observation namespace.
+
+Unexpected additional links remain forbidden.
+
+The validated descriptor survives subsequent
+acknowledgement and selection replacement.
+
+Streaming occurs outside the selection lock.
+
+Conditional publication and consuming retrieval
+use the internal already-locked snapshot interface
+to avoid recursive locking.
+
+Other named selections and ordinary artifact
+retrieval retain their existing link validation.
+
+The legacy single-representation open_selection
+and open_bundle interfaces have not yet been
+converted to retained clipboard access.
+
+Publication-time retention remains disabled.
+
+Recovery must be integrated into all mutation
+boundaries before enabling retention.

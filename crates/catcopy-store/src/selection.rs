@@ -135,7 +135,7 @@ impl StoreDirectory {
     ) -> io::Result<bool> {
         let _lock = self.selection_lock()?;
 
-        let actual = match self.open_selection_snapshot(name) {
+        let actual = match self.open_selection_snapshot_locked(name) {
             Ok(snapshot) => Some(snapshot.id()),
 
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -226,7 +226,7 @@ impl StoreDirectory {
 
         let _lock = self.selection_lock()?;
 
-        let snapshot = self.open_selection_snapshot(name)?;
+        let snapshot = self.open_selection_snapshot_locked(name)?;
 
         let snapshot = match expected_id {
             Some(id) => snapshot.require_id(id)?,

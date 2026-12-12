@@ -44,6 +44,25 @@ fn incomplete() -> io::Error {
 
 impl StoreDirectory {
     pub fn open_selection_snapshot(&self, name: &str) -> io::Result<SelectionSnapshot> {
+        if name == "clipboard" {
+            let _lock = self.selection_lock()?;
+
+            return self.open_retained_clipboard_locked();
+        }
+
+        self.open_selection_snapshot_locked(name)
+    }
+
+    /// Internal snapshot acquisition for callers
+    /// already holding the selection mutation lock.
+    pub(crate) fn open_selection_snapshot_locked(
+        &self,
+        name: &str,
+    ) -> io::Result<SelectionSnapshot> {
+        if name == "clipboard" {
+            return self.open_retained_clipboard_locked();
+        }
+
         let entry = selection_entry(name)?;
 
         let file = self.open_payload_file(&entry, false)?;
