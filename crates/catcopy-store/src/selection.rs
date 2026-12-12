@@ -119,6 +119,41 @@ impl StoreDirectory {
     ) -> io::Result<()> {
         let _lock = self.selection_lock()?;
 
+        self.replace_selection_entry_locked(entry, file)
+    }
+
+    /// Replace only the explicitly expected selection state.
+    ///
+    /// None means that the selection must be absent.
+    /// The identity check and replacement share the same lock.
+    pub(crate) fn replace_selection_entry_if(
+        &self,
+        name: &str,
+        entry: &str,
+        file: &std::fs::File,
+        expected: Option<PayloadId>,
+    ) -> io::Result<bool> {
+        let _lock = self.selection_lock()?;
+
+        let actual = match self.open_selection_snapshot(name) {
+            Ok(snapshot) => Some(snapshot.id()),
+
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+
+            Err(error) => return Err(error),
+        };
+
+        if actual != expected {
+            return Ok(false);
+        }
+
+        self.replace_selection_entry_locked(entry, file)?;
+
+        Ok(true)
+    }
+
+    /// Caller must hold the selection replacement lock.
+    fn replace_selection_entry_locked(&self, entry: &str, file: &std::fs::File) -> io::Result<()> {
         // Recover the single bounded namespace entry
         // if a previous publisher died during replacement.
         unlink_optional(self, STAGING)?;

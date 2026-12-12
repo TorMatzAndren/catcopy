@@ -191,3 +191,53 @@ the tested scope.
 Incoming acquisition, full bidirectional race
 handling, conventional clipboard manager integration
 and historical observation acceptance remain open.
+
+## CC1-08B.4B.1: Conditional native publication
+
+Incoming asynchronous graphical acquisition requires
+an atomic native compare-and-replace primitive.
+
+Checking selection identity outside the replacement
+lock cannot prevent concurrent native publication
+between validation and commit.
+
+StoreDirectory::copy_bundle_if stages representations
+using the existing native bundle implementation and
+conditionally publishes under the existing selection
+replacement lock.
+
+An expected identity of None requires absence.
+
+A mismatched current identity returns Ok(None)
+without modifying the current selection.
+
+Preparation and streaming remain outside the
+replacement lock.
+
+Existing unconditional publication APIs and storage
+formats remain unchanged.
+
+This is a narrowly scoped native source-freeze
+exception required for safe graphical integration.
+
+A conditional replacement guards native state at
+commit time. It does not by itself establish global
+ordering between independent X11 and native events.
+
+An absent-present-absent sequence cannot be detected
+using absence alone. The synchronization adapter
+must additionally invalidate acquisition on
+observed intervening native selection events.
+
+Complete cross-domain ordering and graphical owner
+validation remain adapter responsibilities.
+
+Initial acceptance fixtures failed because temporary
+directories did not satisfy the existing private
+0700 storage permission requirement.
+
+The fixtures were corrected. Runtime source identities
+and existing permission enforcement remained unchanged.
+
+No new persistent storage or graphical dependency
+is introduced into the native engine.

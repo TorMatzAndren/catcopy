@@ -26,6 +26,33 @@ impl StoreDirectory {
         name: &str,
         inputs: Vec<(MediaType, R)>,
     ) -> io::Result<BundleIndex> {
+        self.copy_bundle_inner(name, inputs, None)?
+            .ok_or_else(|| io::Error::other("Unconditional publication unexpectedly declined"))
+    }
+
+    /// Publish only if the expected selection state
+    /// remains current at the atomic commit boundary.
+    ///
+    /// expected=None requires an absent selection.
+    ///
+    /// Ok(None) indicates a concurrent state change.
+    /// The prepared publication is discarded.
+    /// No replacement or selection event is generated.
+    pub fn copy_bundle_if<R: Read>(
+        &self,
+        name: &str,
+        expected: Option<PayloadId>,
+        inputs: Vec<(MediaType, R)>,
+    ) -> io::Result<Option<BundleIndex>> {
+        self.copy_bundle_inner(name, inputs, Some(expected))
+    }
+
+    fn copy_bundle_inner<R: Read>(
+        &self,
+        name: &str,
+        inputs: Vec<(MediaType, R)>,
+        condition: Option<Option<PayloadId>>,
+    ) -> io::Result<Option<BundleIndex>> {
         let entry = selection_entry(name)?;
 
         let id = PayloadId::generate().map_err(|error| io::Error::other(error.to_string()))?;
@@ -98,9 +125,19 @@ impl StoreDirectory {
 
         file.sync_all()?;
 
-        self.replace_selection_entry(&entry, &file)?;
+        match condition {
+            Some(expected) => {
+                if !self.replace_selection_entry_if(name, &entry, &file, expected)? {
+                    return Ok(None);
+                }
+            }
 
-        Ok(index)
+            None => {
+                self.replace_selection_entry(&entry, &file)?;
+            }
+        }
+
+        Ok(Some(index))
     }
 }
 
