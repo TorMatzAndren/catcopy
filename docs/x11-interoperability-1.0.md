@@ -48,3 +48,57 @@ The adapter does not independently ingest history.
 
 Idle measurements are observations of a finite
 test interval, not universal performance guarantees.
+
+## CC1-08B.3A: Direct native publication
+
+    catcopy-x11 --provide
+
+The optional adapter exposes native clipboard
+representations to conventional X11 clients.
+
+Native publication identity is retained.
+
+Representations are prepared into anonymous files.
+No independent persistent clipboard or history store
+is introduced.
+
+Ordinary valid UTF-8 text receives conventional
+UTF8_STRING and text/plain aliases.
+
+Binary content failing UTF-8 validation does not
+receive text aliases.
+
+Declared MIME representations retain exact bytes.
+File references expose text/uri-list.
+
+Multiple native representations can be advertised
+and retrieved independently.
+
+Repeated paste does not consume native selections.
+
+TARGETS and TIMESTAMP requests are implemented.
+Direct target discovery is covered by acceptance.
+
+Server timestamp acquisition is integrated into the
+ordinary event loop rather than consuming events
+in a separate nested waiting loop.
+
+Direct transfers have a temporary bounded allocation.
+Requests exceeding direct transfer capacity are refused.
+
+Incremental INCR transport is required before
+production acceptance of large payloads.
+
+External ownership changes, startup reconciliation,
+bidirectional acquisition, synchronization echo
+suppression and complete history integration remain
+outstanding.
+
+Concurrent native replacement is detected during
+representation preparation and ownership acquisition.
+Comprehensive race qualification remains outstanding.
+
+This implementation is not production-ready.
+
+Production graphical clipboard contents, ClipboardBytes,
+Register history and installed CatCopy remain untouched.

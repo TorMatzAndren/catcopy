@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 
-//! Optional X11 interoperability boundary.
+//! Optional native CatCopy X11 interoperability.
 //!
-//! The initial observer qualifies descriptor-driven
-//! event delivery without acquiring clipboard content
-//! or changing selection ownership.
+//! The native and X11 event sources share a
+//! descriptor-driven event loop.
+
+mod owner;
+mod provider;
 
 use catcopy_store::{SelectionEvent, StoreDirectory};
-
 use rustix::event::{PollFd, PollFlags, poll};
 
 use std::error::Error;
@@ -43,10 +44,12 @@ fn run() -> Result<()> {
             Ok(())
         }
 
-        [argument] if argument == "--observe" => observe(),
+        [argument] if argument == "--observe" => observe(false),
+
+        [argument] if argument == "--provide" => observe(true),
 
         _ => {
-            println!("Usage: catcopy-x11 --observe | --version");
+            println!("Usage: catcopy-x11 --observe | --provide | --version");
 
             Ok(())
         }
@@ -69,7 +72,7 @@ fn emit(message: impl std::fmt::Display) -> io::Result<()> {
     output.flush()
 }
 
-fn observe() -> Result<()> {
+fn observe(provide: bool) -> Result<()> {
     let store = open_store()?;
 
     let mut subscription = store.subscribe_selection("clipboard")?;
@@ -117,25 +120,37 @@ fn observe() -> Result<()> {
 
     xfixes::select_selection_input(&connection, window, clipboard, mask)?.check()?;
 
+    let mut owner = if provide {
+        Some(owner::Owner::new(&connection, window, clipboard)?)
+    } else {
+        None
+    };
+
+    if let Some(owner) = owner.as_mut() {
+        owner.refresh(&connection, &store)?;
+    }
+
     connection.flush()?;
 
     emit("ready")?;
 
     loop {
-        // Drain events already buffered by x11rb
-        // before waiting for socket readiness.
         while let Some(event) = connection.poll_for_event()? {
-            match event {
-                Event::XfixesSelectionNotify(event) if event.selection == clipboard => {
-                    emit(format_args!(
-                        "x11 owner={} timestamp={}",
-                        event.owner, event.selection_timestamp,
-                    ))?;
-                }
+            if let Some(owner) = owner.as_mut() {
+                owner.handle(&connection, &store, &event)?;
+            }
 
-                _ => {}
+            if let Event::XfixesSelectionNotify(event) = event
+                && event.selection == clipboard
+            {
+                emit(format_args!(
+                    "x11 owner={} timestamp={}",
+                    event.owner, event.selection_timestamp,
+                ))?;
             }
         }
+
+        let mut refresh = false;
 
         for event in subscription.drain()? {
             emit(format_args!("native {}", event.as_str(),))?;
@@ -143,10 +158,21 @@ fn observe() -> Result<()> {
             if event == SelectionEvent::Invalidated {
                 return Err("Native selection subscription invalidated".into());
             }
+
+            refresh = true;
         }
 
-        // Wait indefinitely for either source.
-        // No idle timer, sleep loop or worker thread.
+        if refresh && let Some(owner) = owner.as_mut() {
+            owner.refresh(&connection, &store)?;
+
+            // Synchronous X11 replies can leave
+            // unrelated events in the client queue.
+            // Drain them before entering poll().
+            continue;
+        }
+
+        connection.flush()?;
+
         let mut descriptors = [
             PollFd::new(connection.stream(), PollFlags::IN),
             PollFd::new(&subscription, PollFlags::IN),

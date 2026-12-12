@@ -8,5 +8,5 @@ description = "Optional X11 interoperability for native CatCopy"
 [dependencies]
 catcopy-store = { path = "../catcopy-store" }
 catcopy-core = { path = "../catcopy-core" }
-rustix = { version = "=1.1.5", features = ["event"] }
+rustix = { version = "=1.1.5", features = ["event", "fs"] }
 x11rb = { version = "=0.13.2", features = ["xfixes"] }
