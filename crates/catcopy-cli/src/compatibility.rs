@@ -244,10 +244,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         .map(OsString::as_os_str)
         .filter(|host| !crate::remote::is_local_target(host));
 
-    if private && (remote_host.is_some() || destination == Some(Destination::Stdout)) {
-        return Err(invalid(
-            "Private capture requires a local clipboard destination",
-        ));
+    if private && destination == Some(Destination::Stdout) {
+        return Err(invalid("Private capture requires a clipboard destination"));
     }
 
     let history = if private {
@@ -288,7 +286,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     }
 
     if let Some(host) = remote_host {
-        crate::remote::send_stdin(host)?;
+        crate::remote::send_stdin(host, history)?;
 
         if status == StatusMode::Verbose {
             let mut output = io::stderr().lock();

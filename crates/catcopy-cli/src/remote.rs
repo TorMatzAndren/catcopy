@@ -4,7 +4,7 @@
 //! Native storage owns complete payload publication.
 
 use catcopy_core::PayloadKind;
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -68,14 +68,23 @@ pub(crate) fn is_local_target(host: &OsStr) -> bool {
 ///
 /// The remote command contains only a fixed operation
 /// and a decimal byte count.
-pub(crate) fn send_prepared(host: &OsStr, mut payload: File) -> io::Result<()> {
+pub(crate) fn send_prepared(
+    host: &OsStr,
+    mut payload: File,
+    history: HistoryPolicy,
+) -> io::Result<()> {
     let host = validate_host(host)?;
 
     let size = payload.metadata()?.len();
 
     payload.seek(SeekFrom::Start(0))?;
 
-    let remote_command = format!("catcopy-native --receive-clipboard {size}");
+    let operation = match history {
+        HistoryPolicy::Configured => "--receive-clipboard",
+        HistoryPolicy::Exclude => "--receive-private-clipboard",
+    };
+
+    let remote_command = format!("catcopy-native {operation} {size}");
 
     let mut command = Command::new("ssh");
 
@@ -111,7 +120,7 @@ pub(crate) fn send_prepared(host: &OsStr, mut payload: File) -> io::Result<()> {
     }
 }
 
-pub fn send_stdin(host: &OsStr) -> io::Result<()> {
+pub fn send_stdin(host: &OsStr, history: HistoryPolicy) -> io::Result<()> {
     validate_host(host)?;
 
     let store = open_store()?;
@@ -120,10 +129,10 @@ pub fn send_stdin(host: &OsStr) -> io::Result<()> {
 
     io::copy(&mut io::stdin().lock(), &mut payload)?;
 
-    send_prepared(host, payload)
+    send_prepared(host, payload, history)
 }
 
-pub fn receive(size: &OsStr) -> io::Result<()> {
+pub fn receive(size: &OsStr, history: HistoryPolicy) -> io::Result<()> {
     let size = size
         .to_str()
         .ok_or_else(|| invalid("Invalid declared payload length"))?;
@@ -160,7 +169,7 @@ pub fn receive(size: &OsStr) -> io::Result<()> {
 
     prepared.seek(SeekFrom::Start(0))?;
 
-    store.copy_selection("clipboard", &mut prepared, PayloadKind::Bytes)?;
+    store.copy_selection_with_history("clipboard", &mut prepared, PayloadKind::Bytes, history)?;
 
     Ok(())
 }

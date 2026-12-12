@@ -208,12 +208,6 @@ with tempfile.TemporaryDirectory() as directory:
         ),
         (
             "--private",
-            "--to", "invalid-host",
-            "--batch", "fixture",
-            "--", "/usr/bin/touch", str(marker),
-        ),
-        (
-            "--private",
             "--stdout",
             "--batch", "fixture",
             "--", "/usr/bin/touch", str(marker),

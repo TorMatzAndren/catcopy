@@ -244,10 +244,13 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
     // Validate privacy before opening the batch store,
     // preparing output or executing a source command.
     if options.history == HistoryPolicy::Exclude
-        && !matches!(&options.destination, Some(Destination::Clipboard))
+        && !matches!(
+            &options.destination,
+            Some(Destination::Clipboard | Destination::Remote(_))
+        )
     {
         return Err(invalid(
-            "Private batch export requires a local clipboard destination",
+            "Private batch export requires a clipboard destination",
         ));
     }
 
@@ -402,7 +405,7 @@ fn export_batch(
 
             drop(reader);
 
-            crate::remote::send_prepared(host.as_os_str(), prepared)
+            crate::remote::send_prepared(host.as_os_str(), prepared, history)
         }
     }
 }

@@ -235,10 +235,6 @@ with tempfile.TemporaryDirectory() as directory:
 
     for arguments in (
         (
-            "--private", "--to", "invalid-host",
-            "--", "/usr/bin/touch", str(marker),
-        ),
-        (
             "--private", "--stdout",
             "--", "/usr/bin/touch", str(marker),
         ),

@@ -22,10 +22,10 @@ pub fn run(
     remote_host: Option<&OsStr>,
     history: HistoryPolicy,
 ) -> io::Result<()> {
-    if history == HistoryPolicy::Exclude && (remote_host.is_some() || stdout) {
+    if history == HistoryPolicy::Exclude && stdout {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Private capture requires a local clipboard destination",
+            "Private capture requires a clipboard destination",
         ));
     }
 
@@ -115,7 +115,7 @@ pub fn run(
     prepared.seek(SeekFrom::Start(0))?;
 
     if let Some(host) = remote_host {
-        crate::remote::send_prepared(host, prepared)?;
+        crate::remote::send_prepared(host, prepared, history)?;
     } else if stdout {
         let mut output = io::stdout().lock();
 

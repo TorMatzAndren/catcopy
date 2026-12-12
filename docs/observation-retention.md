@@ -697,3 +697,44 @@ is superseded by this qualification.
 
 Remote and graphical round-trip privacy remain
 outstanding.
+
+## Authenticated remote publication privacy
+
+Private SSH transfers use the distinct receiver operation:
+
+    catcopy-native --receive-private-clipboard SIZE
+
+The explicit native sender operation is:
+
+    catcopy-native --send-private-clipboard HOST
+
+Compatibility stdin, commands, framed files and batch
+exports forward publication-scoped history exclusion.
+
+The receiver validates the complete declared byte count
+before publishing the payload with HistoryPolicy::Exclude.
+
+Unsupported private receiver operations fail without
+falling back to ordinary historical publication.
+
+Ordinary SSH transfers retain their existing operation
+and configured history policy.
+
+Sender clipboard state and existing historical
+observations remain unchanged.
+
+Explicit batch storage remains independent of privacy.
+
+Acceptance exercises the actual native sender and
+receiver through a substituted SSH executable.
+
+Actual authenticated inter-host privacy acceptance
+remains outstanding.
+
+Graphical round-trip privacy remains outstanding.
+Privacy does not suppress independent clipboard readers.
+
+The initial source transformation stopped before writing
+files because rustfmt had changed the batch validation
+layout. Recovery scopes matching to the actual privacy
+validation expression without relying on whitespace.

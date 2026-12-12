@@ -216,11 +216,19 @@ fn run() -> io::Result<()> {
 
     match arguments.as_slice() {
         [operation, host] if operation == "--send-clipboard" => {
-            return remote::send_stdin(host);
+            return remote::send_stdin(host, catcopy_store::HistoryPolicy::Configured);
+        }
+
+        [operation, host] if operation == "--send-private-clipboard" => {
+            return remote::send_stdin(host, catcopy_store::HistoryPolicy::Exclude);
+        }
+
+        [operation, size] if operation == "--receive-private-clipboard" => {
+            return remote::receive(size, catcopy_store::HistoryPolicy::Exclude);
         }
 
         [operation, size] if operation == "--receive-clipboard" => {
-            return remote::receive(size);
+            return remote::receive(size, catcopy_store::HistoryPolicy::Configured);
         }
 
         _ => {}
