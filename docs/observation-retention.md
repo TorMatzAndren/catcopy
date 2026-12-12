@@ -161,3 +161,42 @@ Publication-time retention remains disabled.
 
 Recovery must be integrated into all mutation
 boundaries before enabling retention.
+
+## CC1-09B.2C.3: Mutation recovery and reader compatibility
+
+All existing selection mutation boundaries recover
+interrupted observation preparation while holding
+the selection mutation lock.
+
+This includes unconditional and conditional
+publication, clearing and consuming retrieval.
+
+Recovery also precedes mutations of independent
+named selections because the staging namespace
+is shared.
+
+Committed evidence is promoted before a subsequent
+mutation can remove its current-selection identity.
+
+Uncommitted preparation is discarded.
+
+Invalid preparation blocks destructive mutation
+rather than silently destroying uncertain evidence.
+
+This corruption policy is distinct from ordinary
+retention resource exhaustion.
+
+Existing open_selection and open_bundle readers
+now use scoped snapshot validation for clipboard
+access while preserving their format-specific
+return types.
+
+Other named selections retain ordinary validation.
+
+Payload streaming remains outside the lock.
+
+Automatic observation retention is not yet enabled.
+
+The next implementation must establish explicit
+retention configuration, publication eligibility,
+resource budgets and the pending-delivery interface.

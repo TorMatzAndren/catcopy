@@ -119,6 +119,8 @@ impl StoreDirectory {
     ) -> io::Result<()> {
         let _lock = self.selection_lock()?;
 
+        self.recover_observations_locked()?;
+
         self.replace_selection_entry_locked(entry, file)
     }
 
@@ -134,6 +136,8 @@ impl StoreDirectory {
         expected: Option<PayloadId>,
     ) -> io::Result<bool> {
         let _lock = self.selection_lock()?;
+
+        self.recover_observations_locked()?;
 
         let actual = match self.open_selection_snapshot_locked(name) {
             Ok(snapshot) => Some(snapshot.id()),
@@ -182,6 +186,17 @@ impl StoreDirectory {
     /// Atomic replacement ensures readers obtain either
     /// the complete previous or complete new payload.
     pub fn open_selection(&self, name: &str) -> io::Result<PayloadReader> {
+        if name == "clipboard" {
+            return match self.open_selection_snapshot(name)? {
+                crate::SelectionSnapshot::Single(reader) => Ok(reader),
+
+                crate::SelectionSnapshot::Bundle(_) => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Selection contains a representation bundle",
+                )),
+            };
+        }
+
         let entry = selection_entry(name)?;
 
         self.open_entry(&entry, None)
@@ -196,7 +211,7 @@ impl StoreDirectory {
 
         let _lock = self.selection_lock()?;
 
-        unlink_optional(self, STAGING)?;
+        self.recover_observations_locked()?;
 
         unlink_optional(self, entry.as_str())
     }
@@ -226,6 +241,8 @@ impl StoreDirectory {
 
         let _lock = self.selection_lock()?;
 
+        self.recover_observations_locked()?;
+
         let snapshot = self.open_selection_snapshot_locked(name)?;
 
         let snapshot = match expected_id {
@@ -241,9 +258,6 @@ impl StoreDirectory {
                 "Requested MIME representation is unavailable",
             ));
         }
-
-        // Reclaim any abandoned bounded staging entry.
-        unlink_optional(self, STAGING)?;
 
         // This is the consumption linearization point.
         // Unlike idempotent clear, a missing entry is

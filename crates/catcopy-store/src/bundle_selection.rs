@@ -225,6 +225,17 @@ impl BundleReader {
 
 impl StoreDirectory {
     pub fn open_bundle(&self, name: &str) -> io::Result<BundleReader> {
+        if name == "clipboard" {
+            return match self.open_selection_snapshot(name)? {
+                crate::SelectionSnapshot::Bundle(reader) => Ok(reader),
+
+                crate::SelectionSnapshot::Single(_) => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Selection does not contain a representation bundle",
+                )),
+            };
+        }
+
         let entry = selection_entry(name)?;
 
         let file = self.open_payload_file(&entry, false)?;

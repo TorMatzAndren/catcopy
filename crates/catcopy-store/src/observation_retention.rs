@@ -473,6 +473,257 @@ mod tests {
         assert!(store.open_selection_snapshot("clipboard").is_err());
     }
 
+    fn prepare_committed(root: &std::path::Path) {
+        fs::hard_link(root.join(CLIPBOARD), root.join(PREPARED)).unwrap();
+    }
+
+    fn assert_pending(root: &std::path::Path, id: PayloadId) {
+        assert!(!root.join(PREPARED).exists());
+
+        assert!(root.join(pending_entry(id)).is_file());
+    }
+
+    #[test]
+    fn replacement_recovers_committed_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        let next = store
+            .copy_selection(
+                "clipboard",
+                &b"subsequent publication"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        assert_pending(root, id);
+
+        assert_ne!(id, next.id);
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            next.id,
+        );
+
+        assert_eq!(
+            fs::metadata(root.join(pending_entry(id))).unwrap().nlink(),
+            1,
+        );
+    }
+
+    #[test]
+    fn conditional_replacement_recovers_committed_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        let next = store
+            .copy_bundle_if(
+                "clipboard",
+                Some(id),
+                vec![(
+                    "text/plain".parse().unwrap(),
+                    &b"conditional publication"[..],
+                )],
+            )
+            .unwrap()
+            .unwrap();
+
+        assert_pending(root, id);
+
+        assert_ne!(next.id, id);
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            next.id,
+        );
+    }
+
+    #[test]
+    fn declined_replacement_still_recovers_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        let result = store
+            .copy_bundle_if(
+                "clipboard",
+                None,
+                vec![("text/plain".parse().unwrap(), &b"declined publication"[..])],
+            )
+            .unwrap();
+
+        assert!(result.is_none());
+
+        assert_pending(root, id);
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
+    }
+
+    #[test]
+    fn clearing_recovers_committed_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        store.clear_selection("clipboard").unwrap();
+
+        assert_pending(root, id);
+
+        assert!(!root.join(CLIPBOARD).exists());
+
+        assert_eq!(
+            fs::metadata(root.join(pending_entry(id))).unwrap().nlink(),
+            1,
+        );
+    }
+
+    #[test]
+    fn consuming_recovers_committed_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        let snapshot = store.take_selection("clipboard", Some(id), None).unwrap();
+
+        assert_pending(root, id);
+
+        assert!(!root.join(CLIPBOARD).exists());
+
+        let mut output = Vec::new();
+
+        snapshot.paste(None, &mut output).unwrap();
+
+        assert_eq!(output, b"synthetic clipboard fixture",);
+    }
+
+    #[test]
+    fn unrelated_mutation_recovers_committed_observation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        prepare_committed(root);
+
+        store
+            .copy_selection(
+                "internal",
+                &b"independent selection"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        assert_pending(root, id);
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
+    }
+
+    #[test]
+    fn mutation_discards_uncommitted_preparation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::copy(root.join(CLIPBOARD), root.join(STAGING)).unwrap();
+
+        fs::hard_link(root.join(STAGING), root.join(PREPARED)).unwrap();
+
+        store.clear_selection("clipboard").unwrap();
+
+        assert!(!root.join(PREPARED).exists());
+        assert!(!root.join(STAGING).exists());
+        assert!(!root.join(CLIPBOARD).exists());
+
+        assert!(!root.join(pending_entry(id)).exists());
+    }
+
+    #[test]
+    fn invalid_preparation_blocks_destructive_mutation() {
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        symlink(root.join(CLIPBOARD), root.join(PREPARED)).unwrap();
+
+        assert!(store.clear_selection("clipboard").is_err());
+
+        assert!(
+            store
+                .copy_selection("clipboard", &b"replacement"[..], PayloadKind::Bytes,)
+                .is_err()
+        );
+
+        fs::remove_file(root.join(PREPARED)).unwrap();
+
+        assert_eq!(store.open_selection_snapshot("clipboard").unwrap().id(), id,);
+    }
+
+    #[test]
+    fn legacy_reader_supports_retained_single_selection() {
+        use std::io::Read;
+
+        let (directory, store, id) = fixture();
+        let root = directory.path();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(id))).unwrap();
+
+        let mut reader = store.open_selection("clipboard").unwrap();
+
+        let mut output = Vec::new();
+
+        reader.read_to_end(&mut output).unwrap();
+
+        assert_eq!(output, b"synthetic clipboard fixture",);
+    }
+
+    #[test]
+    fn legacy_reader_supports_retained_bundle() {
+        use std::io::Read;
+
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        let bundle = store
+            .copy_bundle(
+                "clipboard",
+                vec![("text/plain".parse().unwrap(), &b"bundle fixture"[..])],
+            )
+            .unwrap();
+
+        fs::hard_link(root.join(CLIPBOARD), root.join(pending_entry(bundle.id))).unwrap();
+
+        let mut reader = store.open_bundle("clipboard").unwrap();
+
+        let mut output = Vec::new();
+
+        reader
+            .representation(None)
+            .unwrap()
+            .read_to_end(&mut output)
+            .unwrap();
+
+        assert_eq!(output, b"bundle fixture");
+    }
+
+    #[test]
+    fn reader_format_boundaries_preserved() {
+        let (_directory, store, _) = fixture();
+
+        assert!(store.open_bundle("clipboard").is_err());
+
+        store
+            .copy_bundle(
+                "clipboard",
+                vec![("text/plain".parse().unwrap(), &b"bundle fixture"[..])],
+            )
+            .unwrap();
+
+        assert!(store.open_selection("clipboard").is_err());
+    }
+
     #[test]
     fn ordinary_single_link_validation_preserved() {
         let (directory, store, _) = fixture();
