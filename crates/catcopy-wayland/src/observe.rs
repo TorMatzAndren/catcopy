@@ -1,8 +1,8 @@
-//! Read-only Wayland data-control observation.
+//! Shared Wayland data-control lifecycle and scheduling.
 //!
-//! Both protocol implementations feed the same
-//! selection lifecycle. No payloads are requested
-//! and no clipboard ownership is modified.
+//! Both protocol implementations share selection
+//! observation and descriptor-based payload transport.
+//!
 
 use crate::acquisition::{self, Capture, Status};
 use crate::capabilities::{Negotiated, Protocol};
@@ -400,12 +400,16 @@ pub fn run(
             return Err("Initial clipboard selection missing".into());
         }
 
-        if acquire {
-            return acquire_loop(&connection, &mut queue, &mut state);
-        }
-
-        if provide {
-            return provide_loop(&connection, &manager, &device, &mut queue, &mut state);
+        if provide || acquire {
+            return transfer_loop(
+                &connection,
+                &manager,
+                &device,
+                &mut queue,
+                &mut state,
+                provide,
+                acquire,
+            );
         }
 
         state.emit("ready");
@@ -574,102 +578,6 @@ fn publish(
     Ok(())
 }
 
-fn provide_loop(
-    connection: &Connection,
-    manager: &Manager,
-    device: &Device,
-    queue: &mut EventQueue<State>,
-    state: &mut State,
-) -> Result<()> {
-    let store = open_store()?;
-
-    // Subscribe before reading the initial publication.
-    let mut subscription = store.subscribe_selection("clipboard")?;
-
-    let handle = queue.handle();
-
-    publish(manager, device, &handle, &store, false, state)?;
-
-    connection.flush()?;
-
-    state.emit("ready");
-    state.check()?;
-
-    loop {
-        queue.dispatch_pending(state)?;
-
-        state.check()?;
-
-        let events = subscription.drain()?;
-
-        if events.contains(&SelectionEvent::Invalidated) {
-            return Err("Native selection subscription invalidated".into());
-        }
-
-        if !events.is_empty() {
-            publish(manager, device, &handle, &store, true, state)?;
-        }
-
-        state.scheduler.expire();
-
-        connection.flush()?;
-
-        // Synchronize the socket-read boundary before
-        // entering the multi-descriptor kernel wait.
-        let Some(guard) = connection.prepare_read() else {
-            continue;
-        };
-
-        let (wayland_ready, transfer_ready) = {
-            let mut descriptors = vec![
-                PollFd::new(connection, PollFlags::IN),
-                PollFd::new(&subscription, PollFlags::IN),
-            ];
-
-            descriptors.extend(state.scheduler.descriptors());
-
-            let timeout = state.scheduler.timeout();
-
-            match poll(&mut descriptors, timeout.as_ref()) {
-                Ok(_) => {}
-
-                Err(rustix::io::Errno::INTR) => {
-                    continue;
-                }
-
-                Err(error) => {
-                    return Err(error.into());
-                }
-            }
-
-            for descriptor in &descriptors[..2] {
-                if descriptor
-                    .revents()
-                    .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
-                {
-                    return Err("Wayland provider event source disconnected".into());
-                }
-            }
-
-            (
-                descriptors[0].revents().contains(PollFlags::IN),
-                descriptors[2..]
-                    .iter()
-                    .map(PollFd::revents)
-                    .collect::<Vec<_>>(),
-            )
-        };
-
-        if wayland_ready {
-            guard.read()?;
-        } else {
-            drop(guard);
-        }
-
-        state.scheduler.advance(&transfer_ready);
-    }
-}
-
 fn request_representation(offer: &Offer, media: String, writer: OwnedFd) {
     match offer {
         Offer::Ext(offer) => {
@@ -699,22 +607,40 @@ fn request_next(store: &StoreDirectory, state: &State, capture: &mut Capture) ->
     Ok(true)
 }
 
-fn acquire_loop(
+/// Shared descriptor scheduler for the independently
+/// qualified provider and acquisition operations.
+///
+/// Bidirectional reconciliation is deliberately not
+/// enabled until this consolidation is accepted.
+fn transfer_loop(
     connection: &Connection,
+    manager: &Manager,
+    device: &Device,
     queue: &mut EventQueue<State>,
     state: &mut State,
+    provide: bool,
+    acquire: bool,
 ) -> Result<()> {
+    if provide == acquire {
+        return Err("Exactly one transfer direction is required".into());
+    }
+
     let store = open_store()?;
 
     let mut subscription = store.subscribe_selection("clipboard")?;
 
+    let handle = queue.handle();
+
     let mut observed_generation = None;
     let mut capture: Option<Capture> = None;
     let mut scratch = [0_u8; SCRATCH_SIZE];
-
-    // A completed transfer is committed only after
-    // already queued protocol events are dispatched.
     let mut completed = false;
+
+    if provide {
+        publish(manager, device, &handle, &store, false, state)?;
+
+        connection.flush()?;
+    }
 
     state.emit("ready");
     state.check()?;
@@ -730,68 +656,77 @@ fn acquire_loop(
             return Err("Native selection subscription invalidated".into());
         }
 
-        // A graphical generation replacement
-        // invalidates all earlier staged representations.
-        if observed_generation != Some(state.generation) {
-            capture = None;
-            completed = false;
+        if provide && !events.is_empty() {
+            publish(manager, device, &handle, &store, true, state)?;
+        }
 
-            observed_generation = Some(state.generation);
+        if acquire {
+            // A new graphical generation invalidates
+            // all earlier staged representations.
+            if observed_generation != Some(state.generation) {
+                capture = None;
+                completed = false;
 
-            if let Some(offer) = state.clipboard.as_ref() {
-                let offered = state
-                    .offers
-                    .get(&offer.id())
-                    .ok_or("Missing graphical offer declarations")?;
+                observed_generation = Some(state.generation);
 
-                let mut next = Capture::new(&store, state.generation, offered)?;
+                if let Some(offer) = state.clipboard.as_ref() {
+                    let offered = state
+                        .offers
+                        .get(&offer.id())
+                        .ok_or("Missing graphical offer declarations")?;
 
-                if request_next(&store, state, &mut next)? {
-                    capture = Some(next);
+                    let mut next = Capture::new(&store, state.generation, offered)?;
+
+                    if request_next(&store, state, &mut next)? {
+                        capture = Some(next);
+                    }
                 }
             }
-        }
 
-        // Native publication replacement invalidates
-        // the acquisition's original expectation.
-        if let Some(active) = capture.as_ref()
-            && acquisition::current_id(&store)? != active.expected
-        {
-            capture = None;
-            completed = false;
-
-            state.emit("acquisition cancelled: native selection changed");
-        }
-
-        if completed {
-            completed = false;
-
-            if let Some(active) = capture.take()
-                && active.generation == state.generation
+            // Preserve the existing conditional
+            // acquisition invalidation contract.
+            if let Some(active) = capture.as_ref()
+                && acquisition::current_id(&store)? != active.expected
             {
-                match active.commit(&store) {
-                    Ok(Some(id)) => {
-                        state.emit(format_args!("imported {id}"));
-                    }
+                capture = None;
+                completed = false;
 
-                    Ok(None) => {
-                        state.emit("acquisition declined");
-                    }
+                state.emit("acquisition cancelled: native selection changed");
+            }
 
-                    Err(error) => {
-                        eprintln!("catcopy-wayland: acquisition commit: {error}",);
+            if completed {
+                completed = false;
+
+                if let Some(active) = capture.take()
+                    && active.generation == state.generation
+                {
+                    match active.commit(&store) {
+                        Ok(Some(id)) => {
+                            state.emit(format_args!("imported {id}"));
+                        }
+
+                        Ok(None) => {
+                            state.emit("acquisition declined");
+                        }
+
+                        Err(error) => {
+                            eprintln!("catcopy-wayland: acquisition commit: {error}");
+                        }
                     }
                 }
             }
+
+            if let Some(active) = capture.as_ref()
+                && active.deadline() <= Instant::now()
+            {
+                capture = None;
+                completed = false;
+
+                state.emit("acquisition expired");
+            }
         }
 
-        if let Some(active) = capture.as_ref()
-            && active.deadline() <= Instant::now()
-        {
-            capture = None;
-
-            state.emit("acquisition expired");
-        }
+        state.scheduler.expire();
 
         connection.flush()?;
 
@@ -799,19 +734,28 @@ fn acquire_loop(
             continue;
         };
 
-        let (wayland_ready, native_ready, incoming_ready) = {
+        let (wayland_ready, native_ready, incoming_ready, outgoing_ready) = {
             let mut descriptors = vec![
                 PollFd::new(connection, PollFlags::IN),
                 PollFd::new(&subscription, PollFlags::IN),
             ];
 
-            if let Some(active) = capture.as_ref()
-                && let Some(incoming) = active.incoming()
-            {
-                descriptors.push(PollFd::new(incoming, PollFlags::IN));
-            }
+            let incoming_index = capture
+                .as_ref()
+                .and_then(Capture::incoming)
+                .map(|incoming| {
+                    let index = descriptors.len();
 
-            let timeout = capture.as_ref().map(|active| {
+                    descriptors.push(PollFd::new(incoming, PollFlags::IN));
+
+                    index
+                });
+
+            let outgoing_start = descriptors.len();
+
+            descriptors.extend(state.scheduler.descriptors());
+
+            let incoming_timeout = capture.as_ref().map(|active| {
                 let duration = active.deadline().saturating_duration_since(Instant::now());
 
                 Timespec {
@@ -819,6 +763,11 @@ fn acquire_loop(
                     tv_nsec: duration.subsec_nanos() as _,
                 }
             });
+
+            let timeout = [incoming_timeout, state.scheduler.timeout()]
+                .into_iter()
+                .flatten()
+                .min_by_key(|value| (value.tv_sec, value.tv_nsec));
 
             match poll(&mut descriptors, timeout.as_ref()) {
                 Ok(_) => {}
@@ -837,36 +786,44 @@ fn acquire_loop(
                     .revents()
                     .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
                 {
-                    return Err("Wayland acquisition event source disconnected".into());
+                    return Err("Wayland transfer event source disconnected".into());
                 }
             }
 
             (
                 descriptors[0].revents().contains(PollFlags::IN),
                 descriptors[1].revents().contains(PollFlags::IN),
-                descriptors
-                    .get(2)
-                    .map(PollFd::revents)
+                incoming_index
+                    .map(|index| descriptors[index].revents())
                     .unwrap_or(PollFlags::empty()),
+                descriptors[outgoing_start..]
+                    .iter()
+                    .map(PollFd::revents)
+                    .collect::<Vec<_>>(),
             )
         };
 
-        // Reconcile protocol/native notifications
-        // before consuming more of an incoming offer.
         if wayland_ready {
             guard.read()?;
-
-            continue;
+        } else {
+            drop(guard);
         }
 
-        drop(guard);
+        // Advance the outgoing scheduler before
+        // dispatch can admit additional transfers.
+        // Readiness indices still refer to the
+        // exact descriptor set used by poll().
+        state.scheduler.advance(&outgoing_ready);
 
-        if native_ready {
+        // Reconcile protocol/native notifications
+        // before consuming more incoming bytes.
+        if wayland_ready || native_ready {
             continue;
         }
 
         if incoming_ready.intersects(PollFlags::ERR | PollFlags::NVAL) {
             capture = None;
+            completed = false;
 
             state.emit("acquisition descriptor failed");
 
@@ -874,7 +831,7 @@ fn acquire_loop(
         }
 
         // HUP may coexist with readable payload
-        // bytes. Drain to EOF rather than discarding.
+        // bytes. Consume remaining data through EOF.
         if incoming_ready.intersects(PollFlags::IN | PollFlags::HUP)
             && let Some(active) = capture.as_mut()
         {
@@ -892,9 +849,10 @@ fn acquire_loop(
                 }
 
                 Err(error) => {
-                    eprintln!("catcopy-wayland: acquisition transfer: {error}",);
+                    eprintln!("catcopy-wayland: acquisition transfer: {error}");
 
                     capture = None;
+                    completed = false;
                 }
             }
         }

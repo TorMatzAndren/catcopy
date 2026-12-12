@@ -457,3 +457,62 @@ No proprietary MIME identity marker is introduced.
 No additional thread or dependency is required.
 
 This checkpoint does not yet enable unified synchronization.
+
+## CC1-11E.2B.1 — Shared transfer scheduler
+
+The independently qualified provide and acquire operations
+now use one descriptor-driven event loop.
+
+The scheduler integrates the Wayland connection, native
+selection subscription, optional incoming representation
+and active outgoing transfers.
+
+The earliest active transfer deadline determines the
+kernel wait. Idle operation has no periodic timeout.
+
+Outgoing readiness is consumed before protocol dispatch
+can change the corresponding transfer indices.
+
+Incoming data processing yields to pending graphical
+and native state notifications.
+
+Existing capture cancellation, conditional publication,
+source lifecycle tracking and retained outgoing
+representation semantics remain unchanged.
+
+The read-only observer retains its existing simple
+Wayland blocking dispatch operation.
+
+Both transfer directions remain independently selectable.
+Simultaneous provision and acquisition are explicitly
+rejected until ownership reconciliation is implemented.
+
+Actual KWin provider, acquisition, interruption and
+observer regression acceptance is retained.
+
+No native storage change, additional dependency,
+worker thread or production installation is introduced.
+
+Measured regression evidence:
+
+### provider
+
+- PASS: Exact outgoing binary 16777216 bytes, 0.030218s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2696 kB
+- Pss:                1012 kB
+
+### acquire
+
+- Acquisition elapsed: 16777216 bytes, 0.050705s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2796 kB
+- Pss:                1104 kB
+
+### interruption
+
+- PASS: Actual inactivity expiry after 30.010s
