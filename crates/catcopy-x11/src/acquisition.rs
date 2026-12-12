@@ -7,7 +7,7 @@
 
 use crate::Result;
 
-use catcopy_core::{MediaType, PayloadId};
+use catcopy_core::{MediaType, PayloadId, inspect_stream};
 use catcopy_store::StoreDirectory;
 
 use rustix::fs::{Mode, OFlags, fchmod, openat};
@@ -50,11 +50,22 @@ enum Phase {
     },
 }
 
+/// Provenance of one successfully acquired
+/// graphical clipboard publication.
+struct Provenance {
+    owner: Window,
+    manager: Window,
+    timestamp: u32,
+    id: PayloadId,
+}
+
 struct Capture {
     owner: Window,
     window: Window,
     expected: Option<PayloadId>,
     timestamp: u32,
+    manager: Window,
+    persistence_candidate: bool,
     phase: Phase,
     remaining: VecDeque<Target>,
     completed: Vec<(MediaType, File)>,
@@ -69,6 +80,8 @@ pub struct Acquisition {
     incr: Atom,
     property: Atom,
     utf8: Atom,
+    manager_selection: Atom,
+    provenance: Option<Provenance>,
     active: Option<Capture>,
     imported: Option<PayloadId>,
 }
@@ -115,6 +128,8 @@ impl Acquisition {
             incr: atom(b"INCR")?,
             property: atom(b"_CATCOPY_ACQUISITION")?,
             utf8: atom(b"UTF8_STRING")?,
+            manager_selection: atom(b"CLIPBOARD_MANAGER")?,
+            provenance: None,
             active: None,
             imported: None,
         })
@@ -123,6 +138,13 @@ impl Acquisition {
     fn owner(&self, connection: &RustConnection) -> Result<Window> {
         Ok(connection
             .get_selection_owner(self.clipboard)?
+            .reply()?
+            .owner)
+    }
+
+    fn manager(&self, connection: &RustConnection) -> Result<Window> {
+        Ok(connection
+            .get_selection_owner(self.manager_selection)?
             .reply()?
             .owner)
     }
@@ -158,6 +180,23 @@ impl Acquisition {
 
         let expected = current_id(store)?;
 
+        let manager = self.manager(connection)?;
+
+        // Consume provenance when beginning a new
+        // acquisition. A failed or superseded capture
+        // must not authorize later suppression.
+        let previous = self.provenance.take();
+
+        let persistence_candidate = previous.is_some_and(|previous| {
+            manager != x11rb::NONE
+                && owner == manager
+                && previous.manager == manager
+                && previous.owner != manager
+                && timestamp != x11rb::CURRENT_TIME
+                && previous.timestamp == timestamp
+                && expected == Some(previous.id)
+        });
+
         let window = connection.generate_id()?;
 
         connection
@@ -181,6 +220,8 @@ impl Acquisition {
             window,
             expected,
             timestamp,
+            manager,
+            persistence_candidate,
             phase: Phase::Targets,
             remaining: VecDeque::new(),
             completed: Vec::new(),
@@ -225,6 +266,7 @@ impl Acquisition {
         }
 
         self.imported = None;
+        self.provenance = None;
 
         self.cancel(connection);
 
@@ -276,6 +318,62 @@ impl Acquisition {
             .collect())
     }
 
+    /// Compare complete representations without
+    /// retaining payload contents in process memory.
+    ///
+    /// Preserve representation order because it
+    /// also determines the native default.
+    fn persistence_matches(store: &StoreDirectory, capture: &mut Capture) -> Result<bool> {
+        let Some(expected) = capture.expected else {
+            return Ok(false);
+        };
+
+        let snapshot = match store.open_selection_snapshot("clipboard") {
+            Ok(snapshot) => snapshot,
+
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(false);
+            }
+
+            Err(error) => return Err(error.into()),
+        };
+
+        if snapshot.id() != expected {
+            return Ok(false);
+        }
+
+        let metadata = snapshot.metadata();
+
+        if metadata.representations.len() != capture.completed.len() {
+            return Ok(false);
+        }
+
+        for ((media, file), retained) in capture
+            .completed
+            .iter_mut()
+            .zip(metadata.representations.iter())
+        {
+            if media.as_str() != retained.media_type {
+                return Ok(false);
+            }
+
+            file.seek(SeekFrom::Start(0))?;
+
+            let integrity = inspect_stream(&mut *file)?;
+
+            // Leave the representation ready for
+            // ordinary publication if comparison
+            // fails later.
+            file.seek(SeekFrom::Start(0))?;
+
+            if integrity != retained.integrity {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     fn next(
         &mut self,
         connection: &RustConnection,
@@ -316,10 +414,46 @@ impl Acquisition {
             return Ok(());
         }
 
+        if capture.persistence_candidate
+            && Self::persistence_matches(store, &mut capture)?
+            && self.owner(connection)? == capture.owner
+            && self.manager(connection)? == capture.manager
+            && current_id(store)? == capture.expected
+        {
+            let id = capture.expected.ok_or("Missing persistence identity")?;
+
+            self.imported = Some(id);
+
+            self.provenance = Some(Provenance {
+                owner: capture.owner,
+                manager: capture.manager,
+                timestamp: capture.timestamp,
+                id,
+            });
+
+            crate::emit(format_args!("persistence retained {id}"))?;
+
+            return Ok(());
+        }
+
+        // Revalidate ownership after comparison.
+        // Conditional publication protects the
+        // native commit boundary independently.
+        if self.owner(connection)? != capture.owner {
+            return Ok(());
+        }
+
         if let Some(index) =
             store.copy_bundle_if("clipboard", capture.expected, capture.completed)?
         {
             self.imported = Some(index.id);
+
+            self.provenance = Some(Provenance {
+                owner: capture.owner,
+                manager: capture.manager,
+                timestamp: capture.timestamp,
+                id: index.id,
+            });
 
             crate::emit(format_args!("imported {}", index.id,))?;
         } else {

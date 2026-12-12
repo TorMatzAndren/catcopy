@@ -484,3 +484,55 @@ separate policy and is not yet implemented.
 
 No production clipboard, canonical Register
 history or installed executable was modified.
+
+## CC1-08B.5C.4B: Manager persistence identity
+
+External acquisition retains successful publication
+provenance in adapter process memory.
+
+A manager persistence candidate requires:
+
+- Current owner is the registered CLIPBOARD_MANAGER.
+- Previous acquisition originated from another window.
+- Registered manager window has not changed.
+- Nonzero selection timestamp matches the previous
+  successfully acquired publication.
+- Expected native publication identity still matches.
+
+Candidate representations are acquired normally.
+
+The complete ordered MIME representation sequence
+is compared with existing native metadata using
+byte counts and streaming SHA-256 verification.
+
+Graphical owner, manager owner and current native
+identity are checked again before suppression.
+
+A verified matching handoff retains the existing
+native identity without generating another
+native selection publication.
+
+Ordinary acquisition remains the default when
+persistence constraints or representation comparison
+do not match.
+
+Intentional identical copies are not generally
+deduplicated.
+
+Real isolated XFCE 4.20.1 and graceful Qt shutdown
+provide the positive persistence acceptance case.
+
+Existing ordinary bidirectional synchronization
+and interrupted acquisition tests remain accepted.
+
+The mechanism is an interoperability heuristic,
+not an X11 authentication or authorization boundary.
+
+Provenance is not persisted across adapter restarts.
+
+Native storage, CLI, formats and dependencies remain
+unchanged.
+
+Restoration after external owner destruction and
+actual ClipboardBytes history integration remain
+separate engineering tasks.

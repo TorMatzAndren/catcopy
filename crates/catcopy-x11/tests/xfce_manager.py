@@ -515,6 +515,46 @@ with tempfile.TemporaryDirectory(
                 "was not established by this fixture"
             )
 
+        if "--require-persistence" in sys.argv:
+            assert "--qt-source" in sys.argv
+            assert "--graceful" in sys.argv
+
+            assert source.returncode == 0
+            assert after_owner == manager_window
+            assert graphical_paste() == fixture
+
+            assert after_handoff == before_handoff, (
+                "Persistence changed native identity",
+                before_handoff,
+                after_handoff,
+            )
+
+            imports = [
+                event
+                for event in events()
+                if event.startswith("imported ")
+            ]
+
+            retained = [
+                event
+                for event in events()
+                if event.startswith(
+                    "persistence retained "
+                )
+            ]
+
+            assert len(imports) == 1, imports
+
+            assert len(retained) == 1, retained
+
+            assert retained[0].split()[-1] == (
+                before_handoff["id"]
+            )
+
+            print("PASS: Actual XFCE persistence preserves native publication identity")
+            print("PASS: No redundant native publication during manager takeover")
+            print("PASS: Exact graphical content retained")
+
         print("===== BRIDGE EVENT EVIDENCE =====")
 
         for event in events():
