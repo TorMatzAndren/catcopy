@@ -310,3 +310,47 @@ Startup reconciliation, legacy text conversion and
 incremental TARGETS negotiation remain outstanding.
 
 No production history integration is introduced.
+
+## CC1-08B.4B.4: Controlled incoming acquisition
+
+An independent Xlib source announces a 128 KiB
+incremental representation and pauses after
+acknowledgement of its first 64 KiB chunk.
+
+Tests qualify both standard nonempty INCR
+announcements and the previously observed empty
+xclip announcements.
+
+The native selection remains unchanged while
+an external representation is incomplete.
+
+An observed native mutation cancels outstanding
+external acquisition and releases preparation files.
+
+A newer graphical owner supersedes the earlier
+incomplete acquisition, even while the previous
+source remains alive.
+
+Current graphical owner termination preserves
+the previous complete native publication.
+
+A transfer terminating below its declared size
+lower bound is rejected.
+
+Incomplete acquisitions never become visible
+as native clipboard publications in these tests.
+
+No runtime source changes were required.
+
+These controlled cases establish acquisition
+cancellation and conditional publication behaviour.
+
+They do not establish exhaustive global ordering
+between independent graphical and native events.
+
+Combined bidirectional synchronization, startup
+reconciliation and graphical history integration
+remain outstanding.
+
+The independent Xlib source is test infrastructure,
+not a production dependency.

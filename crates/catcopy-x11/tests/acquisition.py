@@ -380,6 +380,257 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Exact 16 MiB incoming incremental binary")
 
+        print("===== CONTROLLED ACQUISITION RACES =====")
+
+        proc = Path("/proc") / str(acquisition.pid)
+
+        controlled_helper = str(
+            Path(__file__).with_name(
+                "controlled_source.py"
+            ).resolve()
+        )
+
+        def preparation_files():
+            files = []
+
+            for descriptor in (
+                proc / "fd"
+            ).iterdir():
+                try:
+                    destination = os.readlink(
+                        descriptor
+                    )
+
+                    if (
+                        str(store) in destination
+                        and "(deleted)" in destination
+                    ):
+                        files.append(destination)
+
+                except FileNotFoundError:
+                    pass
+
+            return files
+
+        def source_line(process, expected):
+            deadline = time.monotonic() + 10
+
+            with selectors.DefaultSelector() as selector:
+                selector.register(
+                    process.stdout,
+                    selectors.EVENT_READ,
+                )
+
+                data = bytearray()
+
+                while time.monotonic() < deadline:
+                    remaining = (
+                        deadline - time.monotonic()
+                    )
+
+                    assert selector.select(remaining), (
+                        "Controlled source timed out",
+                        expected,
+                    )
+
+                    byte = os.read(
+                        process.stdout.fileno(),
+                        1,
+                    )
+
+                    assert byte, (
+                        "Controlled source disconnected",
+                        process.poll(),
+                    )
+
+                    if byte == b"\n":
+                        assert bytes(data) == expected, (
+                            bytes(data),
+                            expected,
+                        )
+
+                        return
+
+                    data.extend(byte)
+
+            raise AssertionError(
+                "Controlled source timed out"
+            )
+
+        def controlled_copy():
+            previous_owner = owner()
+            previous_native = metadata()
+
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    controlled_helper,
+                    display,
+                ],
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=None,
+                bufsize=0,
+            )
+
+            sources.append(process)
+
+            source_line(process, b"ready")
+            source_line(process, b"paused")
+
+            assert owner() != previous_owner
+            assert owner() != 0
+
+            assert metadata() == previous_native
+
+            eventually(
+                lambda: len(preparation_files()) == 1
+            )
+
+            return process
+
+        def instruct(process, action):
+            process.stdin.write(
+                action + b"\n"
+            )
+
+            process.stdin.flush()
+
+            source_line(
+                process,
+                b"terminated",
+            )
+
+        def release_source(process):
+            process.terminate()
+            process.wait(timeout=5)
+
+        standard = controlled_copy()
+
+        instruct(standard, b"finish")
+
+        wait_import()
+
+        assert native_paste(
+            "application/octet-stream"
+        ) == bytes(range(256)) * 512
+
+        eventually(
+            lambda: not preparation_files()
+        )
+
+        print("PASS: Standard nonempty INCR size announcement")
+
+        # Native publication during an active
+        # external acquisition must prevail.
+        competing = controlled_copy()
+
+        competing_owner = owner()
+
+        command(
+            native,
+            "--copy",
+            data=b"newer native publication",
+        )
+
+        wait_event(
+            lambda line: line == b"native changed"
+        )
+
+        eventually(
+            lambda: not preparation_files()
+        )
+
+        assert native_paste() == (
+            b"newer native publication"
+        )
+
+        assert owner() == competing_owner
+
+        winning_native = metadata()
+
+        print("PASS: Native mutation cancels incomplete external acquisition")
+        print("PASS: Cancellation releases anonymous preparation")
+
+        # Supersede an active external acquisition
+        # with another real graphical publication.
+        superseded = controlled_copy()
+
+        latest = b"new graphical publication"
+
+        external_copy(latest)
+
+        assert native_paste() == latest
+        assert metadata() != winning_native
+
+        eventually(
+            lambda: not preparation_files()
+        )
+
+        assert superseded.poll() is None
+
+        print("PASS: New graphical owner supersedes incomplete acquisition")
+
+        # The old source remained alive, but its
+        # preparation was discarded nonetheless.
+        release_source(competing)
+        release_source(superseded)
+        release_source(standard)
+
+        # Destroy the current graphical owner during
+        # an incomplete incremental transfer.
+        interrupted = controlled_copy()
+
+        previous = metadata()
+
+        release_source(interrupted)
+
+        wait_event(
+            lambda line: line.startswith(
+                b"x11 owner=0 "
+            )
+        )
+
+        eventually(
+            lambda: not preparation_files()
+        )
+
+        assert metadata() == previous
+        assert native_paste() == latest
+
+        print("PASS: Owner termination preserves previous native publication")
+
+        # Announce 128 KiB, send only 64 KiB,
+        # then deliberately terminate the protocol.
+        truncated = controlled_copy()
+
+        previous = metadata()
+
+        instruct(truncated, b"short")
+
+        eventually(
+            lambda: not preparation_files()
+        )
+
+        assert metadata() == previous
+        assert native_paste() == latest
+
+        assert acquisition.poll() is None
+
+        print("PASS: Premature INCR termination below lower bound rejected")
+        print("PASS: Incomplete payload never becomes visible natively")
+
+        release_source(truncated)
+
+        wait_event(
+            lambda line: line.startswith(
+                b"x11 owner=0 "
+            )
+        )
+
+        print("PASS: Controlled incoming acquisition races qualified")
+
         plain_file = root / "plain.txt"
         html_file = root / "rich.html"
         binary_file = root / "data.bin"
