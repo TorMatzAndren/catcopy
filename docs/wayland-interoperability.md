@@ -381,3 +381,44 @@ This is not yet a unified synchronization service.
 - RSS: 2764 kB
 - Pss:                1128 kB
 - Private_Dirty:      1120 kB
+
+## CC1-11D.2B — Acquisition interruption and recovery
+
+Actual KWin qualification uses independently executing
+Wayland clipboard sources suspended after establishing
+graphical ownership.
+
+Anonymous staging descriptors establish that acquisition
+has begun before testing interruption behavior.
+
+A stalled graphical source preserves the native selection
+without observed idle CPU ticks or context switches.
+
+Native replacement cancels stale acquisition. Resuming
+the stale producer cannot overwrite the newer native
+publication.
+
+Graphical replacement supersedes stalled acquisition.
+Superseded staging resources are released.
+
+The initial fixture failed while using an additional
+graphical paste client to establish replacement readiness.
+
+R1 separates replacement acquisition from independent
+graphical paste verification. No Rust changes were made.
+
+The actual inactivity deadline is exercised without
+altering the production timeout constant. Expiry preserves
+native content and releases incomplete staging resources.
+
+Subsequent healthy graphical acquisition remains possible.
+
+All acquired content remains excluded from history at
+this qualification stage.
+
+These tests cover controlled source suspension, not every
+possible compositor or producer failure.
+
+Measured acceptance:
+
+- PASS: Actual inactivity expiry after 30.010s
