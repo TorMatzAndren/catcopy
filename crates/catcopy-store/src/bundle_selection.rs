@@ -189,6 +189,11 @@ pub struct BundleReader {
 }
 
 impl BundleReader {
+    /// History eligibility of this retained inode.
+    pub fn history_policy(&self) -> io::Result<HistoryPolicy> {
+        crate::publication_privacy::read(&self.file)
+    }
+
     pub fn index(&self) -> &BundleIndex {
         &self.index
     }

@@ -95,6 +95,15 @@ impl StoreDirectory {
 }
 
 impl SelectionSnapshot {
+    /// Obtain history eligibility from this snapshot,
+    /// not from a later lookup of the selection pathname.
+    pub fn history_policy(&self) -> io::Result<crate::HistoryPolicy> {
+        match self {
+            Self::Single(reader) => reader.history_policy(),
+            Self::Bundle(reader) => reader.history_policy(),
+        }
+    }
+
     /// Obtain publication identity without allocating
     /// a complete metadata projection.
     pub fn id(&self) -> PayloadId {

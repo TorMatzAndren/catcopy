@@ -42,6 +42,11 @@ impl PayloadReader {
         &self.metadata
     }
 
+    /// History eligibility of this retained inode.
+    pub fn history_policy(&self) -> io::Result<crate::HistoryPolicy> {
+        crate::publication_privacy::read(self.reader.get_ref())
+    }
+
     pub fn remaining(&self) -> u64 {
         self.reader.limit()
     }

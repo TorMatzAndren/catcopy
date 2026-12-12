@@ -41,5 +41,6 @@ mod batch;
 pub use batch::{BatchReader, BatchStore};
 
 mod observation_retention;
+mod publication_privacy;
 
 pub use observation_retention::{HistoryPolicy, ObservationChronology};

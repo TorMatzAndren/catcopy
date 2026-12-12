@@ -195,6 +195,10 @@ impl StoreDirectory {
         file: &std::fs::File,
         history: HistoryPolicy,
     ) -> io::Result<()> {
+        // Establish privacy on the anonymous inode.
+        // Failure must precede all namespace publication.
+        crate::publication_privacy::prepare(file, history)?;
+
         // Recover the single bounded namespace entry
         // if a previous publisher died during replacement.
         unlink_optional(self, STAGING)?;

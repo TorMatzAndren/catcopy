@@ -738,3 +738,81 @@ The initial source transformation stopped before writing
 files because rustfmt had changed the batch validation
 layout. Recovery scopes matching to the actual privacy
 validation expression without relying on whitespace.
+
+## Inode-bound publication privacy
+
+Explicit history exclusion is retained on the published
+selection inode as:
+
+    user.jarri.catcopy.history = exclude
+
+The attribute is established before namespace staging,
+retention preparation and atomic selection replacement.
+
+Private publication fails before visibility if the
+attribute cannot be established.
+
+Existing CCPY and CCPB encodings remain unchanged.
+
+Ordinary publications and legacy inodes without the
+attribute retain configured history semantics.
+
+SelectionSnapshot::history_policy exposes policy through
+the retained payload descriptor.
+
+PayloadReader and BundleReader provide corresponding
+descriptor-relative policy access.
+
+Malformed attributes and filesystem read failures are
+returned as errors rather than silently interpreted as
+history eligibility.
+
+Existing snapshots retain their privacy after replacement,
+clear and consuming retrieval.
+
+Conditional publication refusal leaves the prior
+selection unchanged.
+
+No separate privacy database or metadata namespace is
+introduced.
+
+The implementation uses the existing rustix dependency.
+
+Compiled CLI acceptance covers the canonical runtime
+tmpfs, fallback tmpfs and secure ext4 storage.
+
+### Filesystem qualification correction
+
+The initial ext4 acceptance used a temporary directory
+under the group-writable project directory ancestry.
+
+Both the frozen native executable and privacy candidate
+correctly rejected that location with:
+
+    Replaceable ancestor directory
+
+This was an acceptance fixture error, not a regression
+in publication privacy or extended attribute support.
+
+The corrected acceptance uses a private fixture directly
+under the qualified ext4 home directory.
+
+No directory security rules or existing permissions
+were changed.
+
+### Limitations
+
+Explicit private publication requires user extended
+attribute support.
+
+The attribute is not authenticated against hostile
+same-UID processes. It is immutable by API contract.
+
+External copying of payload files may discard attributes.
+Older CatCopy implementations do not understand this
+privacy metadata.
+
+Graphical propagation and canonical end-to-end privacy
+qualification remain outstanding.
+
+Production activation remains outstanding.
