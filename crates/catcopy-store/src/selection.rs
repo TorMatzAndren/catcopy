@@ -3,7 +3,7 @@
 //! Selections own their payloads directly. Replacement
 //! uses atomic namespace operations, not a reference database.
 
-use crate::{PayloadReader, StoreDirectory};
+use crate::{HistoryPolicy, PayloadReader, StoreDirectory};
 
 use catcopy_core::MediaType;
 use catcopy_core::{PayloadId, PayloadKind, PayloadMetadata};
@@ -76,7 +76,7 @@ impl StoreDirectory {
         source: impl Read,
         kind: PayloadKind,
     ) -> io::Result<PayloadMetadata> {
-        self.copy_selection_inner(name, source, kind, None)
+        self.copy_selection_with_history(name, source, kind, HistoryPolicy::Configured)
     }
 
     /// Replace a selection with explicitly typed content.
@@ -90,7 +90,36 @@ impl StoreDirectory {
         kind: PayloadKind,
         media_type: &MediaType,
     ) -> io::Result<PayloadMetadata> {
-        self.copy_selection_inner(name, source, kind, Some(media_type))
+        self.copy_typed_selection_with_history(
+            name,
+            source,
+            kind,
+            media_type,
+            HistoryPolicy::Configured,
+        )
+    }
+
+    /// Publish content with explicit history eligibility.
+    pub fn copy_selection_with_history(
+        &self,
+        name: &str,
+        source: impl Read,
+        kind: PayloadKind,
+        history: HistoryPolicy,
+    ) -> io::Result<PayloadMetadata> {
+        self.copy_selection_inner(name, source, kind, None, history)
+    }
+
+    /// Publish typed content with explicit history eligibility.
+    pub fn copy_typed_selection_with_history(
+        &self,
+        name: &str,
+        source: impl Read,
+        kind: PayloadKind,
+        media_type: &MediaType,
+        history: HistoryPolicy,
+    ) -> io::Result<PayloadMetadata> {
+        self.copy_selection_inner(name, source, kind, Some(media_type), history)
     }
 
     fn copy_selection_inner(
@@ -99,6 +128,7 @@ impl StoreDirectory {
         source: impl Read,
         kind: PayloadKind,
         media_type: Option<&MediaType>,
+        history: HistoryPolicy,
     ) -> io::Result<PayloadMetadata> {
         let entry = selection_entry(name)?;
 
@@ -106,7 +136,7 @@ impl StoreDirectory {
 
         let (file, metadata) = self.stage_typed_payload(source, kind, id, None, media_type)?;
 
-        self.replace_selection_entry(&entry, &file)?;
+        self.replace_selection_entry(&entry, &file, history)?;
 
         Ok(metadata)
     }
@@ -116,12 +146,13 @@ impl StoreDirectory {
         &self,
         entry: &str,
         file: &std::fs::File,
+        history: HistoryPolicy,
     ) -> io::Result<()> {
         let _lock = self.selection_lock()?;
 
         self.recover_observations_locked()?;
 
-        self.replace_selection_entry_locked(entry, file)
+        self.replace_selection_entry_locked(entry, file, history)
     }
 
     /// Replace only the explicitly expected selection state.
@@ -134,6 +165,7 @@ impl StoreDirectory {
         entry: &str,
         file: &std::fs::File,
         expected: Option<PayloadId>,
+        history: HistoryPolicy,
     ) -> io::Result<bool> {
         let _lock = self.selection_lock()?;
 
@@ -151,13 +183,18 @@ impl StoreDirectory {
             return Ok(false);
         }
 
-        self.replace_selection_entry_locked(entry, file)?;
+        self.replace_selection_entry_locked(entry, file, history)?;
 
         Ok(true)
     }
 
     /// Caller must hold the selection replacement lock.
-    fn replace_selection_entry_locked(&self, entry: &str, file: &std::fs::File) -> io::Result<()> {
+    fn replace_selection_entry_locked(
+        &self,
+        entry: &str,
+        file: &std::fs::File,
+        history: HistoryPolicy,
+    ) -> io::Result<()> {
         // Recover the single bounded namespace entry
         // if a previous publisher died during replacement.
         unlink_optional(self, STAGING)?;
@@ -173,7 +210,9 @@ impl StoreDirectory {
         )?;
 
         // Preparation must precede the selection commit.
-        self.prepare_observation_locked(entry, file);
+        if history == HistoryPolicy::Configured {
+            self.prepare_observation_locked(entry, file);
+        }
 
         if let Err(error) = renameat(self, STAGING, self, entry) {
             let _ = self.abort_observation_locked();

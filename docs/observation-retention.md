@@ -321,3 +321,46 @@ Chronological metadata, explicit publication exclusion
 and CLI delivery interfaces remain outstanding.
 
 Production retention remains disabled.
+
+## CC1-09B.2D.3: Per-publication history eligibility
+
+HistoryPolicy::Configured follows the existing
+per-store retention configuration.
+
+HistoryPolicy::Exclude bypasses history preparation
+for the individual publication.
+
+Explicit eligibility is supported for:
+
+- Single representation publication.
+- Typed representation publication.
+- Multi-representation bundle publication.
+- Conditional bundle publication.
+
+Existing copy APIs retain configured behaviour.
+
+Exclusion is local to the publication and does not
+modify shared store policy.
+
+Concurrent ordinary publications remain eligible
+for configured retention.
+
+Excluded content remains available in the current
+clipboard through the ordinary selection APIs.
+
+Excluded content does not consume pending history
+retention budgets.
+
+Exclusion does not erase existing historical
+observations or previously retained publications.
+
+Exclusion is not secure memory erasure, encryption
+or a prohibition on external clipboard access.
+
+External graphical clipboard managers and unrelated
+history loggers are outside this storage guarantee.
+
+CLI privacy options and graphical round-trip privacy
+acceptance remain outstanding.
+
+Production retention remains disabled.

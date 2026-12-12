@@ -16,6 +16,18 @@ use rustix::process::geteuid;
 use std::fs::File;
 use std::io;
 
+/// History eligibility of an individual publication.
+///
+/// Configured follows the store retention policy.
+/// Exclude bypasses history retention without changing
+/// clipboard visibility or other publishers' policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistoryPolicy {
+    #[default]
+    Configured,
+    Exclude,
+}
+
 const POLICY: &str = ".observation-policy";
 
 const PREPARED: &str = ".observation-prepared";

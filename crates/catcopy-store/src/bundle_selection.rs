@@ -1,7 +1,7 @@
 //! Atomic multi-representation selection publication.
 
 use crate::{
-    StoreDirectory,
+    HistoryPolicy, StoreDirectory,
     bundle_format::{BundleIndex, ENTRY_PREFIX_SIZE, HEADER_SIZE, Representation},
     selection::selection_entry,
 };
@@ -26,7 +26,18 @@ impl StoreDirectory {
         name: &str,
         inputs: Vec<(MediaType, R)>,
     ) -> io::Result<BundleIndex> {
-        self.copy_bundle_inner(name, inputs, None)?
+        self.copy_bundle_with_history(name, inputs, HistoryPolicy::Configured)
+    }
+
+    /// Publish a representation bundle with explicit
+    /// history eligibility.
+    pub fn copy_bundle_with_history<R: Read>(
+        &self,
+        name: &str,
+        inputs: Vec<(MediaType, R)>,
+        history: HistoryPolicy,
+    ) -> io::Result<BundleIndex> {
+        self.copy_bundle_inner(name, inputs, None, history)?
             .ok_or_else(|| io::Error::other("Unconditional publication unexpectedly declined"))
     }
 
@@ -44,7 +55,19 @@ impl StoreDirectory {
         expected: Option<PayloadId>,
         inputs: Vec<(MediaType, R)>,
     ) -> io::Result<Option<BundleIndex>> {
-        self.copy_bundle_inner(name, inputs, Some(expected))
+        self.copy_bundle_if_with_history(name, expected, inputs, HistoryPolicy::Configured)
+    }
+
+    /// Conditional publication with explicit
+    /// history eligibility.
+    pub fn copy_bundle_if_with_history<R: Read>(
+        &self,
+        name: &str,
+        expected: Option<PayloadId>,
+        inputs: Vec<(MediaType, R)>,
+        history: HistoryPolicy,
+    ) -> io::Result<Option<BundleIndex>> {
+        self.copy_bundle_inner(name, inputs, Some(expected), history)
     }
 
     fn copy_bundle_inner<R: Read>(
@@ -52,6 +75,7 @@ impl StoreDirectory {
         name: &str,
         inputs: Vec<(MediaType, R)>,
         condition: Option<Option<PayloadId>>,
+        history: HistoryPolicy,
     ) -> io::Result<Option<BundleIndex>> {
         let entry = selection_entry(name)?;
 
@@ -127,13 +151,13 @@ impl StoreDirectory {
 
         match condition {
             Some(expected) => {
-                if !self.replace_selection_entry_if(name, &entry, &file, expected)? {
+                if !self.replace_selection_entry_if(name, &entry, &file, expected, history)? {
                     return Ok(None);
                 }
             }
 
             None => {
-                self.replace_selection_entry(&entry, &file)?;
+                self.replace_selection_entry(&entry, &file, history)?;
             }
         }
 
