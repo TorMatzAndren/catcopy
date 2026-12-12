@@ -49,6 +49,14 @@ pub(crate) fn write_metadata(
     metadata: catcopy_store::SelectionMetadata,
     selection: &str,
 ) -> io::Result<()> {
+    write_metadata_with_chronology(metadata, selection, None)
+}
+
+pub(crate) fn write_metadata_with_chronology(
+    metadata: catcopy_store::SelectionMetadata,
+    selection: &str,
+    chronology: Option<catcopy_store::ObservationChronology>,
+) -> io::Result<()> {
     let mut output = io::stdout().lock();
 
     output.write_all(b"{\"schema_version\":1,\"selection\":")?;
@@ -58,6 +66,14 @@ pub(crate) fn write_metadata(
     output.write_all(b",\"id\":")?;
 
     json_string(&mut output, &metadata.id.to_string())?;
+
+    if let Some(chronology) = chronology {
+        write!(
+            output,
+            ",\"publication_sequence\":{},\"published_unix_seconds\":{},\"published_nanoseconds\":{}",
+            chronology.sequence, chronology.unix_seconds, chronology.nanoseconds,
+        )?;
+    }
 
     output.write_all(b",\"verified\":false,\"representations\":[")?;
 

@@ -378,9 +378,13 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         Operation::PendingInspect => {
             let id = pending_id.ok_or_else(|| invalid("Missing pending publication identity"))?;
 
-            let snapshot = store.open_pending_observation(id)?;
+            let (snapshot, chronology) = store.inspect_pending_observation(id)?;
 
-            crate::inspect_selection::write_metadata(snapshot.metadata(), "clipboard")
+            crate::inspect_selection::write_metadata_with_chronology(
+                snapshot.metadata(),
+                "clipboard",
+                chronology,
+            )
         }
 
         Operation::PendingPaste => {

@@ -28,6 +28,178 @@ pub enum HistoryPolicy {
     Exclude,
 }
 
+const SEQUENCE: &str = ".observation-sequence";
+const SEQUENCE_STAGING: &str = ".observation-sequence-staging";
+const TIME_PREPARED: &str = ".observation-time-prepared";
+const TIME_PREFIX: &str = ".observation-time-";
+
+/// Original publication chronology, independent
+/// of consumer acquisition or ingestion time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObservationChronology {
+    pub sequence: u64,
+    pub unix_seconds: u64,
+    pub nanoseconds: u32,
+}
+
+fn time_entry(id: PayloadId) -> String {
+    format!("{TIME_PREFIX}{id}")
+}
+
+/// Read a bounded private metadata record.
+fn read_record(store: &StoreDirectory, name: &str) -> io::Result<Option<String>> {
+    use std::io::Read;
+
+    let file = match store.open_payload_file(name, true) {
+        Ok(file) => file,
+
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
+
+        Err(error) => return Err(error),
+    };
+
+    let mut content = String::new();
+
+    file.take(257).read_to_string(&mut content)?;
+
+    if content.len() > 256 {
+        return Err(io::Error::other(
+            "Observation metadata record exceeds format length",
+        ));
+    }
+
+    Ok(Some(content))
+}
+
+/// Publish a complete small record without exposing
+/// partially written metadata.
+fn create_record(store: &StoreDirectory, name: &str, content: &str) -> io::Result<()> {
+    use rustix::fs::{CWD, fchmod, linkat};
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+
+    let descriptor = openat(
+        store,
+        ".",
+        OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
+        Mode::from_bits_truncate(0o600),
+    )?;
+
+    fchmod(&descriptor, Mode::from_bits_truncate(0o600))?;
+
+    let mut file = File::from(descriptor);
+
+    file.write_all(content.as_bytes())?;
+    file.sync_all()?;
+
+    let path = format!("/proc/self/fd/{}", file.as_raw_fd(),);
+
+    linkat(CWD, path.as_str(), store, name, AtFlags::SYMLINK_FOLLOW)?;
+
+    Ok(())
+}
+
+/// Reserve a sequence before publication.
+/// Uncommitted reservations may leave gaps.
+fn reserve_sequence(store: &StoreDirectory) -> io::Result<u64> {
+    let previous = match read_record(store, SEQUENCE)? {
+        Some(content) => content
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| io::Error::other("Invalid observation sequence"))?,
+
+        None => 0,
+    };
+
+    let sequence = previous
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("Observation sequence exhausted"))?;
+
+    unlink_optional(store, SEQUENCE_STAGING)?;
+
+    create_record(store, SEQUENCE_STAGING, &format!("{sequence}\n"))?;
+
+    renameat(store, SEQUENCE_STAGING, store, SEQUENCE)?;
+
+    Ok(sequence)
+}
+
+fn prepare_chronology(store: &StoreDirectory, id: PayloadId) -> io::Result<()> {
+    let sequence = reserve_sequence(store)?;
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+
+    create_record(
+        store,
+        TIME_PREPARED,
+        &format!(
+            "CCOT1 {id} {sequence} {} {}\n",
+            timestamp.as_secs(),
+            timestamp.subsec_nanos(),
+        ),
+    )
+}
+
+fn read_chronology(
+    store: &StoreDirectory,
+    name: &str,
+    id: PayloadId,
+) -> io::Result<Option<ObservationChronology>> {
+    let Some(content) = read_record(store, name)? else {
+        return Ok(None);
+    };
+
+    let fields: Vec<_> = content.split_whitespace().collect();
+
+    let [version, identity, sequence, seconds, nanos] = fields.as_slice() else {
+        return Err(io::Error::other("Invalid observation chronology record"));
+    };
+
+    if *version != "CCOT1" || identity.parse::<PayloadId>().ok() != Some(id) {
+        return Err(io::Error::other("Observation chronology identity mismatch"));
+    }
+
+    let sequence = sequence.parse::<u64>().map_err(io::Error::other)?;
+
+    let unix_seconds = seconds.parse::<u64>().map_err(io::Error::other)?;
+
+    let nanoseconds = nanos.parse::<u32>().map_err(io::Error::other)?;
+
+    if sequence == 0 || nanoseconds >= 1_000_000_000 {
+        return Err(io::Error::other("Invalid observation chronology values"));
+    }
+
+    Ok(Some(ObservationChronology {
+        sequence,
+        unix_seconds,
+        nanoseconds,
+    }))
+}
+
+/// Promote metadata before the retained payload.
+/// Recovery can resume between the two renames.
+fn promote_chronology(store: &StoreDirectory, id: PayloadId) -> io::Result<()> {
+    let destination = time_entry(id);
+
+    if read_chronology(store, TIME_PREPARED, id)?.is_some() {
+        if optional_stat(store, &destination)?.is_some() {
+            return Err(io::Error::other("Observation chronology already exists"));
+        }
+
+        renameat(store, TIME_PREPARED, store, destination.as_str())?;
+    } else {
+        // Either promotion already completed before an
+        // interruption, or this is a legacy preparation.
+        read_chronology(store, &destination, id)?;
+    }
+
+    Ok(())
+}
+
 const POLICY: &str = ".observation-policy";
 
 const PREPARED: &str = ".observation-prepared";
@@ -327,14 +499,32 @@ impl StoreDirectory {
             ));
         }
 
-        rustix::fs::linkat(self, STAGING, self, PREPARED, AtFlags::empty())?;
+        // Reopen the completed staging inode read-only.
+        // The original staging descriptor may be write-only.
+        let descriptor = openat(
+            self,
+            STAGING,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+
+        let snapshot = Self::decode_selection_snapshot(File::from(descriptor))?;
+
+        prepare_chronology(self, snapshot.id())?;
+
+        if let Err(error) = rustix::fs::linkat(self, STAGING, self, PREPARED, AtFlags::empty()) {
+            let _ = unlink_optional(self, TIME_PREPARED);
+
+            return Err(error.into());
+        }
 
         Ok(())
     }
 
     /// Abort a failed selection replacement.
     pub(crate) fn abort_observation_locked(&self) -> io::Result<()> {
-        unlink_optional(self, PREPARED)
+        unlink_optional(self, PREPARED)?;
+        unlink_optional(self, TIME_PREPARED)
     }
 
     /// Selection replacement has already committed.
@@ -380,6 +570,8 @@ impl StoreDirectory {
                     ));
                 }
 
+                promote_chronology(self, snapshot.id())?;
+
                 renameat(self, PREPARED, self, destination.as_str())?;
             } else {
                 // An uncommitted preparation is
@@ -388,6 +580,8 @@ impl StoreDirectory {
             }
         }
 
+        unlink_optional(self, TIME_PREPARED)?;
+        unlink_optional(self, SEQUENCE_STAGING)?;
         unlink_optional(self, STAGING)?;
 
         Ok(())
@@ -440,8 +634,8 @@ impl StoreDirectory {
     /// The returned identities form a namespace
     /// snapshot, not an exclusive delivery claim.
     ///
-    /// Identity order is deterministic but is not
-    /// publication chronology.
+    /// Sequenced observations are returned in original
+    /// publication order. Legacy identities are unordered.
     pub fn pending_observations(&self) -> io::Result<Vec<PayloadId>> {
         use std::os::fd::{AsFd, AsRawFd};
 
@@ -476,12 +670,19 @@ impl StoreDirectory {
             // as an available publication.
             open_pending_locked(self, id)?;
 
-            identities.push(id);
+            let chronology = read_chronology(self, &time_entry(id), id)?;
+
+            identities.push((id, chronology));
         }
 
-        identities.sort_unstable_by_key(|id| id.to_string());
+        // Legacy observations have no known sequence.
+        // Order them deterministically before sequenced
+        // observations, without inventing timestamps.
+        identities.sort_unstable_by_key(|(id, chronology)| {
+            (chronology.map(|value| value.sequence), id.to_string())
+        });
 
-        Ok(identities)
+        Ok(identities.into_iter().map(|(id, _)| id).collect())
     }
 
     /// Acquire a retained publication independently
@@ -495,6 +696,23 @@ impl StoreDirectory {
         self.recover_observations_locked()?;
 
         open_pending_locked(self, id)
+    }
+
+    /// Obtain the original chronology and retained
+    /// snapshot within one namespace validation boundary.
+    pub fn inspect_pending_observation(
+        &self,
+        id: PayloadId,
+    ) -> io::Result<(crate::SelectionSnapshot, Option<ObservationChronology>)> {
+        let _lock = self.selection_lock()?;
+
+        self.recover_observations_locked()?;
+
+        let snapshot = open_pending_locked(self, id)?;
+
+        let chronology = read_chronology(self, &time_entry(id), id)?;
+
+        Ok((snapshot, chronology))
     }
 
     /// Release pending delivery evidence.
@@ -512,6 +730,10 @@ impl StoreDirectory {
         let entry = pending_entry(id);
 
         if optional_stat(self, &entry)?.is_none() {
+            // Recover an interrupted metadata cleanup
+            // after successful evidence removal.
+            unlink_optional(self, &time_entry(id))?;
+
             return Ok(false);
         }
 
@@ -519,7 +741,14 @@ impl StoreDirectory {
         // or incorrectly identified evidence.
         open_pending_locked(self, id)?;
 
+        read_chronology(self, &time_entry(id), id)?;
+
         unlinkat(self, entry.as_str(), AtFlags::empty())?;
+
+        // Evidence removal is the acknowledgement
+        // boundary. A metadata cleanup failure does
+        // not restore the pending payload.
+        unlink_optional(self, &time_entry(id))?;
 
         Ok(true)
     }

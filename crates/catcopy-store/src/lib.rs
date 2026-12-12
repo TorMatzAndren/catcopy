@@ -42,4 +42,4 @@ pub use batch::{BatchReader, BatchStore};
 
 mod observation_retention;
 
-pub use observation_retention::HistoryPolicy;
+pub use observation_retention::{HistoryPolicy, ObservationChronology};

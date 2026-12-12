@@ -483,3 +483,79 @@ Native publisher interruption at each Rust transaction
 boundary remains separately outstanding.
 
 Production ClipboardBytes and Register are unchanged.
+
+## CC1-09D.2: Original publication chronology
+
+Retained publications receive a store-local sequence
+and original UTC timestamp under the existing selection
+mutation lock.
+
+The sequence high-water mark is atomically replaced
+using a complete private metadata record.
+
+Sequence reservation precedes clipboard commit.
+Interrupted or failed reservations may leave gaps.
+
+Sequence continuity is maintained across an empty
+pending queue and independent publisher processes.
+
+Chronology is prepared before clipboard replacement.
+Committed recovery promotes chronology before promoting
+the retained payload reference.
+
+Recovery can resume between these promotion operations.
+
+Pending enumeration sorts sequenced observations by
+their original publication sequence.
+
+Legacy retained fixtures without chronology metadata
+remain readable and precede sequenced observations in
+deterministic identity order.
+
+Pending inspection adds these optional JSON fields:
+
+    publication_sequence
+    published_unix_seconds
+    published_nanoseconds
+
+Current selection inspection remains unchanged.
+
+Acknowledgement removes pending payload evidence and
+its associated chronology metadata.
+
+No CCPY or CCPB payload format changes are introduced.
+
+### Serialization correction
+
+Initial acceptance detected incorrectly escaped newline
+characters in sequence and chronology record generation.
+
+The correction preserves strict numeric parsing.
+The integration fixture explicitly verifies the actual
+record bytes as well as decoded chronology.
+
+### Limitations
+
+The timestamp is sampled during preparation immediately
+preceding clipboard replacement, rather than at an
+atomic filesystem clock boundary.
+
+Sequence order is authoritative when the system
+clock changes.
+
+Acknowledgement interrupted after payload unlink may
+leave an orphan chronology record. Repeating the
+acknowledgement reclaims that record.
+
+Runtime metadata does not provide power-loss durability.
+
+Recovery tests reconstruct interrupted namespace states.
+Actual Rust publisher SIGKILL testing remains outstanding.
+
+Register timestamp forwarding remains outstanding.
+
+Register observation IDs still represent ingestion order.
+Delayed retry after later successful ingestion requires
+explicit chronological presentation handling.
+
+Production retention remains disabled.
