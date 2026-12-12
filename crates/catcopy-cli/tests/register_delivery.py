@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import subprocess
+import signal
 import sys
 
 from pathlib import Path
@@ -234,6 +235,24 @@ def deliver(identity, acknowledge=True):
     return receipt
 
 
+# Dedicated child mode exercises actual consumer
+# termination after receipt verification but before
+# acknowledgement.
+if interrupted_id := os.environ.get(
+    "CATCOPY_TEST_INTERRUPT_AFTER_INGEST"
+):
+    receipt = deliver(
+        interrupted_id,
+        acknowledge=False,
+    )
+
+    print(json.dumps(receipt), flush=True)
+
+    os.kill(os.getpid(), signal.SIGKILL)
+
+    raise AssertionError("SIGKILL unexpectedly returned")
+
+
 print("===== RAPID NATIVE PUBLICATIONS =====")
 
 expected = {}
@@ -320,14 +339,39 @@ identity = publish(
     b"Register commit interruption fixture\n"
 )
 
-original = deliver(
-    identity,
-    acknowledge=False,
+child_environment = dict(environment)
+
+child_environment[
+    "CATCOPY_TEST_INTERRUPT_AFTER_INGEST"
+] = identity
+
+interrupted = subprocess.run(
+    [
+        sys.executable,
+        "-B",
+        __file__,
+        *sys.argv[1:],
+    ],
+    env=child_environment,
+    capture_output=True,
+    timeout=15,
 )
+
+assert interrupted.returncode == -signal.SIGKILL, (
+    interrupted.returncode,
+    interrupted.stderr,
+)
+
+original = json.loads(interrupted.stdout)
+
+assert original["publication_id"] == identity
+assert not original["publication_replayed"]
+
+print("PASS: Consumer terminated by SIGKILL after verified Register commit")
 
 assert identity in pending()
 
-# Simulate a later delivery attempt with the same
+# Perform a later delivery attempt with the same
 # retained identity and a new Register CLI process.
 retry = deliver(
     identity,

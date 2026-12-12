@@ -450,3 +450,36 @@ missing acknowledgement; it does not yet terminate
 the consumer process at that boundary.
 
 Production history remains untouched.
+
+## CC1-09C.3: Actual consumer interruption qualification
+
+The integrated delivery fixture now launches a
+separate consumer process for the interruption case.
+
+The child retrieves and verifies the retained native
+publication, classifies it, commits its observation
+through the actual Register CLI and validates the
+returned receipt.
+
+The child is then terminated by SIGKILL before
+acknowledging CatCopy retention.
+
+A later consumer retries the same native publication
+identity, obtains the original canonical Register
+receipt and acknowledges the retained evidence.
+
+The complete integration fixture verifies 36 canonical
+observations, 36 publication receipts and 35 unique
+content objects.
+
+SQLite integrity and foreign-key consistency are
+independently checked.
+
+This qualifies actual consumer process termination
+after ingestion, rather than only simulated omission
+of acknowledgement.
+
+Native publisher interruption at each Rust transaction
+boundary remains separately outstanding.
+
+Production ClipboardBytes and Register are unchanged.
