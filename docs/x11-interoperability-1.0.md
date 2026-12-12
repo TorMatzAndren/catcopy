@@ -241,3 +241,72 @@ and existing permission enforcement remained unchanged.
 
 No new persistent storage or graphical dependency
 is introduced into the native engine.
+
+## CC1-08B.4B.2–3: Incoming graphical acquisition
+
+    catcopy-x11 --acquire
+
+The isolated incoming acquisition mode observes
+external XFixes clipboard ownership changes.
+
+It negotiates TARGETS and acquires supported
+byte-oriented MIME representations.
+
+UTF8_STRING maps to text/plain;charset=utf-8.
+
+Direct properties and incremental INCR properties
+are streamed into anonymous preparation files.
+
+Complete acquired representations are published
+together using conditional native bundle publication.
+
+The original graphical owner is not replaced.
+
+Each acquisition uses a distinct requestor window,
+isolating delayed responses from previous acquisitions.
+
+### Observed INCR interoperability difference
+
+The installed xclip 0.13 emits an INCR announcement
+with the correct property type and 32-bit format,
+but zero values and no remaining property bytes.
+
+The initial receiver rejected this announcement
+because it required exactly one 32-bit size value.
+
+Acceptance now supports either one declared size
+lower bound or an empty announcement with no
+declared lower bound.
+
+Other property validation remains unchanged.
+Incremental transfers still require correctly
+typed data chunks and a terminal empty property.
+
+When a lower bound is supplied, receiving fewer
+bytes than that bound remains an error.
+
+When no size is supplied, completeness cannot be
+independently established from an advertised size.
+The receiver relies on protocol termination.
+
+### Acceptance scope
+
+Independent xclip and Qt graphical sources use
+private native storage and an isolated Xvfb server.
+
+Acceptance covers exact text, file references,
+binary representations, large incremental transfers,
+intentional identical copies, multiple representations,
+preparation release and idle resource consumption.
+
+Existing outgoing transport remains unchanged.
+
+Controlled interruption, malformed protocol responses,
+competing native publication, superseded acquisition
+and combined bidirectional synchronization require
+subsequent qualification.
+
+Startup reconciliation, legacy text conversion and
+incremental TARGETS negotiation remain outstanding.
+
+No production history integration is introduced.

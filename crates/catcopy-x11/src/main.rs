@@ -5,6 +5,7 @@
 //! The native and X11 event sources share a
 //! descriptor-driven event loop.
 
+mod acquisition;
 mod incremental;
 mod owner;
 mod provider;
@@ -45,12 +46,14 @@ fn run() -> Result<()> {
             Ok(())
         }
 
-        [argument] if argument == "--observe" => observe(false),
+        [argument] if argument == "--observe" => observe(false, false),
 
-        [argument] if argument == "--provide" => observe(true),
+        [argument] if argument == "--provide" => observe(true, false),
+
+        [argument] if argument == "--acquire" => observe(false, true),
 
         _ => {
-            println!("Usage: catcopy-x11 --observe | --provide | --version");
+            println!("Usage: catcopy-x11 --observe | --provide | --acquire | --version");
 
             Ok(())
         }
@@ -73,7 +76,7 @@ fn emit(message: impl std::fmt::Display) -> io::Result<()> {
     output.flush()
 }
 
-fn observe(provide: bool) -> Result<()> {
+fn observe(provide: bool, acquire: bool) -> Result<()> {
     let store = open_store()?;
 
     let mut subscription = store.subscribe_selection("clipboard")?;
@@ -131,12 +134,45 @@ fn observe(provide: bool) -> Result<()> {
         owner.refresh(&connection, &store)?;
     }
 
+    let mut acquisition = if acquire {
+        Some(acquisition::Acquisition::new(
+            &connection,
+            screen.root,
+            screen.root_visual,
+            clipboard,
+        )?)
+    } else {
+        None
+    };
+
     connection.flush()?;
 
     emit("ready")?;
 
     loop {
+        // Process already observed native mutations
+        // before completing external acquisitions.
+        if let Some(acquisition) = acquisition.as_mut() {
+            for event in subscription.drain()? {
+                if event == SelectionEvent::Invalidated {
+                    return Err("Native selection subscription invalidated".into());
+                }
+
+                acquisition.native_changed(&connection, &store)?;
+
+                emit(format_args!("native {}", event.as_str(),))?;
+            }
+        }
+
         while let Some(event) = connection.poll_for_event()? {
+            if let Some(acquisition) = acquisition.as_mut()
+                && let Err(error) = acquisition.handle(&connection, &store, &event)
+            {
+                acquisition.cancel(&connection);
+
+                eprintln!("catcopy-x11: acquisition failed: {error}");
+            }
+
             if let Some(owner) = owner.as_mut() {
                 owner.handle(&connection, &store, &event)?;
             }
@@ -160,6 +196,10 @@ fn observe(provide: bool) -> Result<()> {
                 return Err("Native selection subscription invalidated".into());
             }
 
+            if let Some(acquisition) = acquisition.as_mut() {
+                acquisition.native_changed(&connection, &store)?;
+            }
+
             refresh = true;
         }
 
@@ -178,7 +218,15 @@ fn observe(provide: bool) -> Result<()> {
 
         connection.flush()?;
 
-        let timeout = owner.as_ref().and_then(owner::Owner::timeout);
+        if let Some(acquisition) = acquisition.as_mut() {
+            acquisition.expire(&connection);
+        }
+
+        let timeout = if let Some(acquisition) = acquisition.as_ref() {
+            acquisition.timeout()
+        } else {
+            owner.as_ref().and_then(owner::Owner::timeout)
+        };
 
         let mut descriptors = [
             PollFd::new(connection.stream(), PollFlags::IN),
