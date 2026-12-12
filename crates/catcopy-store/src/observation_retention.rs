@@ -16,6 +16,8 @@ use rustix::process::geteuid;
 use std::fs::File;
 use std::io;
 
+const POLICY: &str = ".observation-policy";
+
 const PREPARED: &str = ".observation-prepared";
 const PENDING: &str = ".observation-pending-";
 const STAGING: &str = ".selection-staging";
@@ -27,6 +29,143 @@ fn denied(message: &'static str) -> io::Error {
 
 fn same_inode(a: &Stat, b: &Stat) -> bool {
     a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
+
+/// Pending delivery budgets count complete stored
+/// payload files, including their native headers.
+struct RetentionPolicy {
+    maximum_bytes: u64,
+    maximum_publications: u64,
+}
+
+fn retention_policy(store: &StoreDirectory) -> io::Result<Option<RetentionPolicy>> {
+    use std::io::Read;
+
+    let file = match store.open_payload_file(POLICY, true) {
+        Ok(file) => file,
+
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
+
+        Err(error) => return Err(error),
+    };
+
+    let mut text = String::new();
+
+    file.take(129).read_to_string(&mut text)?;
+
+    if text.len() > 128 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Observation policy exceeds format length",
+        ));
+    }
+
+    let mut fields = text.split_whitespace();
+
+    if fields.next() != Some("CCOR1") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid observation policy version",
+        ));
+    }
+
+    let mut number = || -> io::Result<u64> {
+        fields
+            .next()
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Invalid observation retention budget",
+                )
+            })
+    };
+
+    let maximum_bytes = number()?;
+    let maximum_publications = number()?;
+
+    if fields.next().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Unexpected observation policy fields",
+        ));
+    }
+
+    Ok(Some(RetentionPolicy {
+        maximum_bytes,
+        maximum_publications,
+    }))
+}
+
+/// Inspect pending namespace occupancy under the
+/// existing selection mutation lock.
+///
+/// Uses the retained store descriptor, not the
+/// original potentially replaced directory path.
+fn pending_usage(store: &StoreDirectory) -> io::Result<(u64, u64)> {
+    use std::os::fd::{AsFd, AsRawFd};
+
+    let directory = format!("/proc/self/fd/{}", store.as_fd().as_raw_fd(),);
+
+    let mut bytes = 0_u64;
+    let mut publications = 0_u64;
+
+    for item in std::fs::read_dir(directory)? {
+        let item = item?;
+        let name = item.file_name();
+
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+
+        let Some(identity) = name.strip_prefix(PENDING) else {
+            continue;
+        };
+
+        identity.parse::<PayloadId>().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid pending publication name",
+            )
+        })?;
+
+        let stat = optional_stat(store, name)?
+            .ok_or_else(|| io::Error::other("Pending publication disappeared"))?;
+
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+            || stat.st_uid != geteuid().as_raw()
+            || stat.st_mode & 0o7777 != 0o600
+            || !(1..=2).contains(&stat.st_nlink)
+        {
+            return Err(denied("Invalid pending observation entry"));
+        }
+
+        let size = u64::try_from(stat.st_size)
+            .map_err(|_| io::Error::other("Invalid pending publication length"))?;
+
+        bytes = bytes
+            .checked_add(size)
+            .ok_or_else(|| io::Error::other("Pending observation size overflow"))?;
+
+        publications = publications
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("Pending observation count overflow"))?;
+    }
+
+    Ok((bytes, publications))
+}
+
+/// Best-effort diagnostic: failure to write stderr
+/// must not invalidate an otherwise valid publication.
+fn retention_diagnostic(message: impl std::fmt::Display) {
+    use std::io::Write;
+
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "catcopy: observation retention: {message}",
+    );
 }
 
 fn pending_entry(id: PayloadId) -> String {
@@ -142,6 +281,62 @@ impl StoreDirectory {
 }
 
 impl StoreDirectory {
+    /// Prepare one history reference for an eligible
+    /// clipboard publication. Caller holds the lock.
+    ///
+    /// An unavailable retention budget is not a
+    /// clipboard publication failure.
+    pub(crate) fn prepare_observation_locked(&self, entry: &str, file: &File) {
+        if entry != CLIPBOARD {
+            return;
+        }
+
+        if let Err(error) = self.try_prepare_observation_locked(file) {
+            retention_diagnostic(error);
+        }
+    }
+
+    fn try_prepare_observation_locked(&self, file: &File) -> io::Result<()> {
+        let Some(policy) = retention_policy(self)? else {
+            return Ok(());
+        };
+
+        let (bytes, publications) = pending_usage(self)?;
+
+        let size = file.metadata()?.len();
+
+        let fits_bytes = bytes
+            .checked_add(size)
+            .is_some_and(|total| total <= policy.maximum_bytes);
+
+        if !fits_bytes || publications >= policy.maximum_publications {
+            return Err(io::Error::other(
+                "Pending budget exhausted; new publication not retained",
+            ));
+        }
+
+        rustix::fs::linkat(self, STAGING, self, PREPARED, AtFlags::empty())?;
+
+        Ok(())
+    }
+
+    /// Abort a failed selection replacement.
+    pub(crate) fn abort_observation_locked(&self) -> io::Result<()> {
+        unlink_optional(self, PREPARED)
+    }
+
+    /// Selection replacement has already committed.
+    ///
+    /// If promotion fails, preserve the preparation
+    /// for recovery before the next mutation.
+    pub(crate) fn finish_observation_locked(&self) {
+        if let Err(error) = self.recover_observations_locked() {
+            retention_diagnostic(format_args!(
+                "Publication committed; recovery required: {error}",
+            ));
+        }
+    }
+
     /// Recover interrupted observation preparation.
     ///
     /// Does not enable history retention.
@@ -722,6 +917,261 @@ mod tests {
             .unwrap();
 
         assert!(store.open_selection("clipboard").is_err());
+    }
+
+    fn enable_policy(root: &std::path::Path, bytes: u64, publications: u64) {
+        let path = root.join(POLICY);
+
+        fs::write(&path, format!("CCOR1 {bytes} {publications}\n")).unwrap();
+
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[test]
+    fn enabled_publication_retains_exact_inode() {
+        let (directory, store, old) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        assert!(!root.join(pending_entry(old)).exists());
+
+        let publication = store
+            .copy_selection(
+                "clipboard",
+                &b"retained native copy"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        assert_pending(root, publication.id);
+
+        let current = fs::metadata(root.join(CLIPBOARD)).unwrap();
+
+        let retained = fs::metadata(root.join(pending_entry(publication.id))).unwrap();
+
+        assert_eq!(current.ino(), retained.ino());
+        assert_eq!(current.dev(), retained.dev());
+        assert_eq!(current.nlink(), 2);
+
+        let mut output = Vec::new();
+
+        store
+            .open_selection_snapshot("clipboard")
+            .unwrap()
+            .paste(None, &mut output)
+            .unwrap();
+
+        assert_eq!(output, b"retained native copy");
+    }
+
+    #[test]
+    fn rapid_actual_publications_are_retained() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        let mut expected = Vec::new();
+
+        for number in 0..128 {
+            let bytes = format!("publication {number}").into_bytes();
+
+            let publication = store
+                .copy_selection("clipboard", bytes.as_slice(), PayloadKind::Bytes)
+                .unwrap();
+
+            expected.push((publication.id, bytes));
+        }
+
+        store.clear_selection("clipboard").unwrap();
+
+        let (_, count) = pending_usage(&store).unwrap();
+
+        assert_eq!(count, 128);
+
+        for (id, bytes) in expected {
+            let file = store.open_payload_file(&pending_entry(id), true).unwrap();
+
+            let snapshot = StoreDirectory::decode_selection_snapshot(file).unwrap();
+
+            assert_eq!(snapshot.id(), id);
+
+            let mut output = Vec::new();
+
+            snapshot.paste(None, &mut output).unwrap();
+
+            assert_eq!(output, bytes);
+        }
+    }
+
+    #[test]
+    fn publication_count_budget_preserves_clipboard() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 1);
+
+        let first = store
+            .copy_selection("clipboard", &b"first"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        let second = store
+            .copy_selection("clipboard", &b"second"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        assert_pending(root, first.id);
+
+        assert!(!root.join(pending_entry(second.id)).exists());
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            second.id,
+        );
+
+        assert_eq!(pending_usage(&store).unwrap().1, 1,);
+    }
+
+    #[test]
+    fn byte_budget_does_not_limit_clipboard_payload() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1, 128);
+
+        let bytes = vec![42_u8; 65536];
+
+        let publication = store
+            .copy_selection("clipboard", bytes.as_slice(), PayloadKind::Bytes)
+            .unwrap();
+
+        assert!(!root.join(pending_entry(publication.id)).exists());
+
+        let mut output = Vec::new();
+
+        store
+            .open_selection_snapshot("clipboard")
+            .unwrap()
+            .paste(None, &mut output)
+            .unwrap();
+
+        assert_eq!(output, bytes);
+    }
+
+    #[test]
+    fn disabled_policy_does_not_retain_publication() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        let publication = store
+            .copy_selection("clipboard", &b"ordinary copy"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        assert!(!root.join(pending_entry(publication.id)).exists());
+    }
+
+    #[test]
+    fn internal_selection_excluded_with_retention_enabled() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        let publication = store
+            .copy_selection(
+                "internal",
+                &b"independent internal content"[..],
+                PayloadKind::Bytes,
+            )
+            .unwrap();
+
+        assert!(!root.join(pending_entry(publication.id)).exists());
+
+        assert_eq!(pending_usage(&store).unwrap().1, 0,);
+    }
+
+    #[test]
+    fn accepted_bundle_retained_declined_bundle_excluded() {
+        let (directory, store, previous) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        let accepted = store
+            .copy_bundle_if(
+                "clipboard",
+                Some(previous),
+                vec![
+                    ("text/plain".parse().unwrap(), &b"plain"[..]),
+                    ("text/html".parse().unwrap(), &b"<b>plain</b>"[..]),
+                ],
+            )
+            .unwrap()
+            .unwrap();
+
+        assert_pending(root, accepted.id);
+
+        let declined = store
+            .copy_bundle_if(
+                "clipboard",
+                Some(previous),
+                vec![("text/plain".parse().unwrap(), &b"stale publication"[..])],
+            )
+            .unwrap();
+
+        assert!(declined.is_none());
+
+        assert_eq!(pending_usage(&store).unwrap().1, 1,);
+
+        let snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        assert_eq!(snapshot.id(), accepted.id);
+        assert_eq!(snapshot.media_types().len(), 2);
+    }
+
+    #[test]
+    fn removing_policy_preserves_existing_pending_evidence() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        let first = store
+            .copy_selection("clipboard", &b"retained"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        fs::remove_file(root.join(POLICY)).unwrap();
+
+        let second = store
+            .copy_selection("clipboard", &b"not retained"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        assert_pending(root, first.id);
+
+        assert!(!root.join(pending_entry(second.id)).exists());
+
+        assert_eq!(pending_usage(&store).unwrap().1, 1,);
+    }
+
+    #[test]
+    fn malformed_policy_does_not_disable_clipboard() {
+        let (directory, store, _) = fixture();
+        let root = directory.path();
+
+        enable_policy(root, 1_048_576, 128);
+
+        fs::write(root.join(POLICY), b"invalid policy").unwrap();
+
+        let publication = store
+            .copy_selection("clipboard", &b"still operational"[..], PayloadKind::Bytes)
+            .unwrap();
+
+        assert!(!root.join(pending_entry(publication.id)).exists());
+
+        assert_eq!(
+            store.open_selection_snapshot("clipboard").unwrap().id(),
+            publication.id,
+        );
     }
 
     #[test]

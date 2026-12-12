@@ -200,3 +200,70 @@ Automatic observation retention is not yet enabled.
 The next implementation must establish explicit
 retention configuration, publication eligibility,
 resource budgets and the pending-delivery interface.
+
+## CC1-09B.2D.1: Configurable publication retention
+
+Native selection publication now supports optional
+per-store observation retention.
+
+The private store configuration entry is:
+
+    .observation-policy
+
+Its versioned content format is:
+
+    CCOR1 MAXIMUM_BYTES MAXIMUM_PUBLICATIONS
+
+The entry must be a regular, user-owned, single-link
+file with permissions 0600.
+
+No default policy file is installed.
+
+Only the canonical clipboard selection is eligible.
+Independent named selections and ordinary artifact
+publications remain outside this retention domain.
+
+Pending budgets account for complete stored payload
+lengths, including native representation metadata.
+
+Budget inspection and preparation share the existing
+selection mutation lock.
+
+A completed publication is retained using one additional
+hard link rather than copying its payload bytes.
+
+Missing configuration disables new retention.
+
+Existing pending evidence survives policy removal.
+
+Budget exhaustion or a policy preparation error produces
+a diagnostic while allowing clipboard publication.
+
+Existing pending observations are never automatically
+evicted to accommodate a new publication.
+
+Selection replacement remains the commit boundary.
+
+A post-commit promotion failure leaves recoverable
+preparation rather than reporting the copy as uncommitted.
+
+Corrupt preparation remains subject to the existing
+fail-closed recovery policy.
+
+Current limitations:
+
+- Pending occupancy is scanned at publication time.
+- Diagnostics are best-effort stderr reporting.
+- Per-publication sensitive-content exclusion is not
+  yet exposed through the public copy interfaces.
+- Ordered delivery metadata is not yet implemented.
+- Consumer retrieval and acknowledgement remain pending.
+- Actual Rust process interruption qualification
+  remains to be completed.
+- Runtime retention does not survive reboot.
+
+Production policy must not be enabled until exclusion,
+delivery and acknowledgement are qualified.
+
+The numerical test budgets are synthetic fixtures,
+not production defaults or clipboard size limits.

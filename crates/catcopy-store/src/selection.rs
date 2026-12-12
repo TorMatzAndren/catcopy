@@ -172,11 +172,19 @@ impl StoreDirectory {
             AtFlags::SYMLINK_FOLLOW,
         )?;
 
+        // Preparation must precede the selection commit.
+        self.prepare_observation_locked(entry, file);
+
         if let Err(error) = renameat(self, STAGING, self, entry) {
+            let _ = self.abort_observation_locked();
             let _ = unlink_optional(self, STAGING);
 
             return Err(error.into());
         }
+
+        // Publication has committed. Promotion must not
+        // turn a successful copy into a reported failure.
+        self.finish_observation_locked();
 
         Ok(())
     }
