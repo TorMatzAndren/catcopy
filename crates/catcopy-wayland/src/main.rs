@@ -105,10 +105,12 @@ fn run() -> Result<(), Box<dyn Error>> {
 
         [argument] if argument == "--acquire" => connect(false, false, true),
 
+        [argument] if argument == "--sync" => connect(false, true, true),
+
         [argument] if argument == "--help" || argument == "-h" => {
             println!(
                 "Usage: catcopy-wayland \
-                 --probe | --observe | --provide | --acquire | --version | --help"
+                 --probe | --observe | --provide | --acquire | --sync | --version | --help"
             );
 
             Ok(())

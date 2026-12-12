@@ -516,3 +516,63 @@ Measured regression evidence:
 ### interruption
 
 - PASS: Actual inactivity expiry after 30.010s
+
+## CC1-11E.2B.2 — Bidirectional synchronization
+
+The explicit --sync operation enables both transfer
+directions in the shared descriptor scheduler.
+
+Native publication identities suppress republication
+of successfully acquired graphical content.
+
+Submitted graphical source lifecycle is reconciled
+using asynchronous Wayland display synchronization
+callbacks before classification of changed offers.
+
+Reconciliation epochs distinguish state changes occurring
+while a synchronization callback is outstanding.
+
+The implementation does not introduce a proprietary
+MIME ownership marker or compare content hashes as
+publication identity.
+
+Startup acquires an existing graphical offer. When the
+graphical clipboard is empty, an existing native
+publication is exposed instead.
+
+Native clear propagates to Wayland. External graphical
+clear preserves retained native content.
+
+Actual KWin qualification covers startup, alternating
+native and graphical publications, repeated identical
+content, exact large binary representations, primary
+selection isolation, clearing and idle behavior.
+
+Acquired publications remain excluded from history.
+Unsupported private outgoing publication fails closed.
+
+Independent provider, acquisition and observation
+operations retain their previous behavior.
+
+Protocol synchronization establishes an ordering
+boundary, not authenticated ownership or a globally
+atomic transaction between compositor and native store.
+
+Concurrent bidirectional interruption, compositor socket
+backpressure, private publication interoperability,
+resource admission and EXT runtime acceptance remain
+outstanding before production deployment.
+
+No native storage change, additional dependency or
+resident worker thread is introduced.
+
+### Measured synchronization evidence
+
+- Outgoing synchronization: 16777216 bytes 0.025753s
+- Incoming synchronization: 16777216 bytes 0.066070s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2940 kB
+- Pss:                1157 kB
+- Private_Dirty:      1148 kB

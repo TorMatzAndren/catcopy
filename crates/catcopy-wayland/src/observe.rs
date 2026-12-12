@@ -31,7 +31,7 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle,
     backend::ObjectId,
     globals::{GlobalList, GlobalListContents},
-    protocol::{wl_registry, wl_seat},
+    protocol::{wl_callback, wl_registry, wl_seat},
 };
 
 use wayland_protocols::ext::data_control::v1::client::{
@@ -90,6 +90,9 @@ pub struct State {
     failure: Option<String>,
     scheduler: Scheduler,
     ownership: Ownership<ObjectId>,
+    reconciliation_epoch: u64,
+    reconciliation_pending: bool,
+    reconciled_epoch: Option<u64>,
 }
 
 impl State {
@@ -106,6 +109,9 @@ impl State {
             failure: None,
             scheduler: Scheduler::default(),
             ownership: Ownership::default(),
+            reconciliation_epoch: 0,
+            reconciliation_pending: false,
+            reconciled_epoch: None,
         }
     }
 
@@ -183,6 +189,7 @@ impl State {
 
         self.initial_selection = true;
         self.generation += 1;
+        self.reconciliation_epoch += 1;
 
         let present = next.is_some();
 
@@ -212,6 +219,22 @@ impl State {
         }
 
         Ok(())
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, u64> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        epoch: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.reconciliation_pending = false;
+            state.reconciled_epoch = Some(*epoch);
+        }
     }
 }
 
@@ -493,6 +516,10 @@ macro_rules! source_dispatch {
                     $module::Event::Cancelled => {
                         let current = state.ownership.cancel(&source.id());
 
+                        if current {
+                            state.reconciliation_epoch += 1;
+                        }
+
                         source.destroy();
 
                         state.emit(format_args!("source cancelled current={current}",));
@@ -520,6 +547,7 @@ fn publish(
     let Some(publication) = Publication::prepare(store)? else {
         if clear {
             state.ownership.clear();
+            state.reconciliation_epoch += 1;
 
             match device {
                 Device::Ext(device) => {
@@ -548,6 +576,7 @@ fn publish(
             }
 
             state.ownership.submit(source.id());
+            state.reconciliation_epoch += 1;
 
             device.set_selection(Some(&source));
         }
@@ -560,6 +589,7 @@ fn publish(
             }
 
             state.ownership.submit(source.id());
+            state.reconciliation_epoch += 1;
 
             device.set_selection(Some(&source));
         }
@@ -610,8 +640,8 @@ fn request_next(store: &StoreDirectory, state: &State, capture: &mut Capture) ->
 /// Shared descriptor scheduler for the independently
 /// qualified provider and acquisition operations.
 ///
-/// Bidirectional reconciliation is deliberately not
-/// enabled until this consolidation is accepted.
+/// Bidirectional operation reconciles source lifecycle
+/// and native publication identity before forwarding.
 fn transfer_loop(
     connection: &Connection,
     manager: &Manager,
@@ -621,9 +651,7 @@ fn transfer_loop(
     provide: bool,
     acquire: bool,
 ) -> Result<()> {
-    if provide == acquire {
-        return Err("Exactly one transfer direction is required".into());
-    }
+    let synchronize = provide && acquire;
 
     let store = open_store()?;
 
@@ -631,12 +659,14 @@ fn transfer_loop(
 
     let handle = queue.handle();
 
+    let mut native_seen = acquisition::current_id(&store)?;
+
     let mut observed_generation = None;
     let mut capture: Option<Capture> = None;
     let mut scratch = [0_u8; SCRATCH_SIZE];
     let mut completed = false;
 
-    if provide {
+    if provide && (!synchronize || state.clipboard.is_none()) {
         publish(manager, device, &handle, &store, false, state)?;
 
         connection.flush()?;
@@ -656,20 +686,64 @@ fn transfer_loop(
             return Err("Native selection subscription invalidated".into());
         }
 
-        if provide && !events.is_empty() {
+        if provide && !synchronize && !events.is_empty() {
             publish(manager, device, &handle, &store, true, state)?;
+        }
+
+        if synchronize && !events.is_empty() {
+            let actual = acquisition::current_id(&store)?;
+
+            if actual != native_seen {
+                capture = None;
+                completed = false;
+
+                native_seen = actual;
+
+                // Do not acquire the superseded graphical
+                // offer while our replacement is pending.
+                observed_generation = Some(state.generation);
+
+                publish(manager, device, &handle, &store, true, state)?;
+
+                state.check()?;
+            }
+        }
+
+        // Do not classify a changed graphical generation
+        // using a potentially incomplete cancellation
+        // sequence. Request an asynchronous ordering fence.
+        let mut graphical_reconciled = true;
+
+        if synchronize && observed_generation != Some(state.generation) {
+            graphical_reconciled = state.reconciled_epoch == Some(state.reconciliation_epoch)
+                && !state.reconciliation_pending;
+
+            if !graphical_reconciled {
+                capture = None;
+                completed = false;
+
+                if !state.reconciliation_pending {
+                    state.reconciliation_pending = true;
+
+                    connection
+                        .display()
+                        .sync(&handle, state.reconciliation_epoch);
+                }
+            }
         }
 
         if acquire {
             // A new graphical generation invalidates
             // all earlier staged representations.
-            if observed_generation != Some(state.generation) {
+            if observed_generation != Some(state.generation) && graphical_reconciled {
                 capture = None;
                 completed = false;
 
                 observed_generation = Some(state.generation);
 
-                if let Some(offer) = state.clipboard.as_ref() {
+                if synchronize && state.ownership.has_submitted() {
+                    state.emit("graphical echo suppressed");
+                } else if let Some(offer) = state.clipboard.as_ref() {
                     let offered = state
                         .offers
                         .get(&offer.id())
@@ -702,6 +776,10 @@ fn transfer_loop(
                 {
                     match active.commit(&store) {
                         Ok(Some(id)) => {
+                            if synchronize {
+                                native_seen = Some(id);
+                            }
+
                             state.emit(format_args!("imported {id}"));
                         }
 
