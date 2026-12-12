@@ -965,6 +965,103 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Later identical external copy retained normally")
 
+
+        print("===== RAPID NATIVE BUNDLE REPLACEMENT =====")
+
+        history_before = pending_entries()
+
+        text_file = root / "replacement-text"
+        html_file = root / "replacement-html"
+        binary_file = root / "replacement-binary"
+
+        for index in range(32):
+            text_file.write_bytes(
+                f"replacement-{index}".encode()
+            )
+
+            html_file.write_bytes(
+                f"<p>replacement-{index}</p>".encode()
+            )
+
+            binary_file.write_bytes(
+                bytes([index]) * 4096
+            )
+
+            cc(
+                "--copy",
+                "--private",
+                "--representation",
+                "text/plain", str(text_file),
+                "--representation",
+                "text/html", str(html_file),
+                "--representation",
+                "application/octet-stream", str(binary_file),
+            )
+
+            assert observer.poll() is None
+
+        # A distinct final stable publication.
+        text = b"Final stable text representation"
+        html = b"<p>Final stable HTML representation</p>"
+        binary = bytes(range(256)) * 256
+
+        text_file.write_bytes(text)
+        html_file.write_bytes(html)
+        binary_file.write_bytes(binary)
+
+        cc(
+            "--copy",
+            "--private",
+            "--representation",
+            "text/plain", str(text_file),
+            "--representation",
+            "text/html", str(html_file),
+            "--representation",
+            "application/octet-stream", str(binary_file),
+        )
+
+        stable_id = identity()
+
+        expect_publication(stable_id)
+        expect_echo_suppression()
+
+        assert paste("text/plain") == text
+        assert paste("text/html") == html
+        assert paste("application/octet-stream") == binary
+
+        assert paste(
+            "application/x-kde-passwordManagerHint"
+        ) == b"secret"
+
+        assert paste(
+            "application/x-jarri-catcopy-private"
+        ) == b"exclude"
+
+        assert cc(
+            "--paste", "--mime", "text/plain"
+        ) == text
+
+        assert cc(
+            "--paste", "--mime", "text/html"
+        ) == html
+
+        assert cc(
+            "--paste", "--mime", "application/octet-stream"
+        ) == binary
+
+        time.sleep(0.2)
+
+        assert identity() == stable_id
+
+        assert pending_entries() == history_before
+
+        assert observer.poll() is None
+
+        print("PASS: 32 rapid bundle replacements survived")
+        print("PASS: Final stable bundle exposed exactly")
+        print("PASS: Retained bundle privacy preserved")
+        print("PASS: Rapid private replacements create no history")
+
         print("===== BIDIRECTIONAL SYNCHRONIZATION ACCEPTED =====")
 
     finally:

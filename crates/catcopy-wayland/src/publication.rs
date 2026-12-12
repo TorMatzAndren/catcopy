@@ -6,7 +6,7 @@
 use catcopy_core::{MediaType, PayloadId};
 
 use crate::privacy;
-use catcopy_store::{HistoryPolicy, RepresentationReader, StoreDirectory};
+use catcopy_store::{HistoryPolicy, RepresentationReader, SelectionSnapshot, StoreDirectory};
 
 use std::collections::BTreeMap;
 use std::io;
@@ -29,8 +29,12 @@ impl Publication {
             Err(error) => return Err(error),
         };
 
-        // History eligibility belongs to the
-        // retained native publication descriptor.
+        Self::from_snapshot(snapshot).map(Some)
+    }
+
+    fn from_snapshot(mut snapshot: SelectionSnapshot) -> io::Result<Self> {
+        // History, identity and every representation
+        // originate from the same retained inode.
         let history = snapshot.history_policy()?;
 
         let metadata = snapshot.metadata();
@@ -50,10 +54,7 @@ impl Publication {
                 .parse()
                 .map_err(|_| io::Error::other("Invalid stored MIME declaration"))?;
 
-            let reader = store
-                .open_selection_snapshot("clipboard")?
-                .require_id(metadata.id)?
-                .into_representation_reader(Some(&media))?;
+            let reader = snapshot.representation_reader(Some(&media))?;
 
             if reader.len() != representation.integrity.size {
                 return Err(io::Error::other("Representation extent changed"));
@@ -62,10 +63,6 @@ impl Publication {
             readers.insert(representation.media_type, reader);
         }
 
-        store
-            .open_selection_snapshot("clipboard")?
-            .require_id(metadata.id)?;
-
         if readers.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -73,11 +70,11 @@ impl Publication {
             ));
         }
 
-        Ok(Some(Self {
+        Ok(Self {
             id: metadata.id,
             history,
             readers,
-        }))
+        })
     }
 
     pub fn types(&self) -> impl Iterator<Item = &str> {
@@ -196,5 +193,95 @@ mod tests {
         store.clear_selection("clipboard").unwrap();
 
         assert!(private.hint_value(privacy::NATIVE_HINT).is_some());
+    }
+
+    #[test]
+    fn preparation_survives_replacement_and_clear() {
+        use std::io::Read;
+
+        let (_directory, store) = fixture();
+
+        let original = b"Retained private publication";
+
+        let first = publish(&store, HistoryPolicy::Exclude, original);
+
+        let snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        assert_eq!(snapshot.id(), first.id);
+
+        let replacement = publish(&store, HistoryPolicy::Configured, b"Unrelated replacement");
+
+        assert_ne!(replacement.id, first.id);
+
+        store.clear_selection("clipboard").unwrap();
+
+        // Construct the complete graphical publication
+        // only after replacement and pathname removal.
+        let retained = Publication::from_snapshot(snapshot).unwrap();
+
+        assert_eq!(retained.id, first.id);
+
+        assert_eq!(retained.hint_value(privacy::KDE_HINT), Some(&b"secret"[..]),);
+
+        let mut reader = retained
+            .reader("application/octet-stream")
+            .unwrap()
+            .unwrap();
+
+        let mut output = Vec::new();
+
+        reader.read_to_end(&mut output).unwrap();
+
+        assert_eq!(output, original);
+    }
+
+    #[test]
+    fn borrowed_snapshot_readers_are_independent() {
+        use std::io::Read;
+
+        let (_directory, store) = fixture();
+
+        publish(&store, HistoryPolicy::Exclude, b"abcdef");
+
+        let mut snapshot = store.open_selection_snapshot("clipboard").unwrap();
+
+        let media: MediaType = "application/octet-stream".parse().unwrap();
+
+        let mut first = snapshot.representation_reader(Some(&media)).unwrap();
+
+        let mut prefix = [0_u8; 2];
+
+        first.read_exact(&mut prefix).unwrap();
+
+        assert_eq!(&prefix, b"ab");
+
+        store.clear_selection("clipboard").unwrap();
+
+        let mut second = snapshot.representation_reader(Some(&media)).unwrap();
+
+        assert_eq!(first.position(), 2);
+        assert_eq!(second.position(), 0);
+
+        let mut output = Vec::new();
+
+        second.read_to_end(&mut output).unwrap();
+
+        assert_eq!(output, b"abcdef");
+
+        output.clear();
+
+        first.read_to_end(&mut output).unwrap();
+
+        assert_eq!(output, b"cdef");
+
+        let unavailable: MediaType = "text/html".parse().unwrap();
+
+        assert!(matches!(
+            snapshot.representation_reader(
+                Some(&unavailable)
+            ),
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+        ));
     }
 }

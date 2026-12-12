@@ -838,3 +838,58 @@ Actual backend reached WouldBlock after
 279 submitted sync requests
 PASS: All 279 queued requests 
 recovered exactly (3348 bytes)
+
+## CC1-11G.2B.2 — Single-snapshot publication preparation
+
+The native SelectionSnapshot API supports borrowed
+construction of independent positional representation
+readers.
+
+Existing consuming representation-reader interfaces
+remain available.
+
+Bundle representation construction uses offsets and
+lengths from the retained validated index rather than
+repositioning the underlying file cursor.
+
+Wayland publication preparation acquires one native
+selection snapshot. History policy, publication identity
+and all representation readers originate from that
+same retained inode.
+
+For N representations, selection snapshot acquisitions
+decrease structurally from N+2 to one.
+
+Concurrent pathname replacement and clearing cannot
+invalidate construction from an already retained
+snapshot.
+
+Deterministic tests exercise private snapshot retention,
+replacement, clearing, subsequent publication
+construction and independently positioned readers.
+
+Actual KWin qualification includes 32 rapid private
+bundle replacements followed by a distinct stable
+three-representation publication.
+
+Final native and graphical representation bytes,
+privacy indications, publication identity and
+historical exclusion are verified.
+
+This eliminates the pathname reopening race during
+publication preparation. It does not establish a
+globally atomic transaction between the native store
+and compositor selection ownership.
+
+Intermediate rapidly superseded clipboard publications
+need not individually reach the compositor. The
+latest stable publication must converge.
+
+No new dependency, payload format, thread or
+intermediate payload copy is introduced.
+
+X11 source integration remains unchanged.
+The additive native reader interface is available
+for subsequent reuse where appropriate.
+
+Existing production executables remain unchanged.

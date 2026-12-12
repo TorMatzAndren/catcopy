@@ -193,6 +193,10 @@ impl StoreDirectory {
 
 impl PayloadReader {
     pub(crate) fn into_representation_reader(mut self) -> io::Result<crate::RepresentationReader> {
+        self.representation_reader()
+    }
+
+    pub(crate) fn representation_reader(&mut self) -> io::Result<crate::RepresentationReader> {
         use std::io::Seek;
 
         let length = self.reader.limit();

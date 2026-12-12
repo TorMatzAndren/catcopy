@@ -285,19 +285,31 @@ impl BundleReader {
 
 impl BundleReader {
     pub(crate) fn into_representation_reader(
-        mut self,
+        self,
         requested: Option<&catcopy_core::MediaType>,
     ) -> io::Result<crate::RepresentationReader> {
-        use std::io::Seek;
+        self.representation_reader(requested)
+    }
 
-        let mut representation = self.representation(requested)?;
+    pub(crate) fn representation_reader(
+        &self,
+        requested: Option<&catcopy_core::MediaType>,
+    ) -> io::Result<crate::RepresentationReader> {
+        let location = match requested {
+            Some(media_type) => self.index.find(media_type).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Requested MIME representation is unavailable",
+                )
+            })?,
 
-        let length = representation.limit();
+            None => self.index.default_representation(),
+        };
 
-        let offset = representation.get_mut().stream_position()?;
-
-        let file = representation.get_ref().try_clone()?;
-
-        crate::RepresentationReader::new(file, offset, length)
+        crate::RepresentationReader::new(
+            self.file.try_clone()?,
+            location.offset,
+            location.representation.integrity.size,
+        )
     }
 }

@@ -236,3 +236,33 @@ impl SelectionSnapshot {
         }
     }
 }
+
+impl SelectionSnapshot {
+    /// Construct an independent positional reader from
+    /// this retained publication without reopening its
+    /// selection pathname or consuming the snapshot.
+    ///
+    /// Repeated calls retain the same publication inode.
+    /// Representation positions remain independent.
+    ///
+    /// The mutable borrow accommodates the existing
+    /// single-payload stream position interface.
+    pub fn representation_reader(
+        &mut self,
+        requested: Option<&MediaType>,
+    ) -> io::Result<crate::RepresentationReader> {
+        match self {
+            Self::Single(reader) => {
+                if let Some(requested) = requested
+                    && reader.effective_media_type() != requested.as_str()
+                {
+                    return Err(unavailable());
+                }
+
+                reader.representation_reader()
+            }
+
+            Self::Bundle(reader) => reader.representation_reader(requested),
+        }
+    }
+}
