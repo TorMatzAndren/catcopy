@@ -8,6 +8,7 @@
 mod acquisition;
 mod capabilities;
 mod observe;
+mod ownership;
 mod publication;
 mod scheduler;
 

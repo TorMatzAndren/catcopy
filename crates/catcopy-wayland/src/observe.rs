@@ -6,6 +6,7 @@
 
 use crate::acquisition::{self, Capture, Status};
 use crate::capabilities::{Negotiated, Protocol};
+use crate::ownership::Ownership;
 use crate::publication::Publication;
 
 use crate::scheduler::Scheduler;
@@ -88,6 +89,7 @@ pub struct State {
     finished: bool,
     failure: Option<String>,
     scheduler: Scheduler,
+    ownership: Ownership<ObjectId>,
 }
 
 impl State {
@@ -103,6 +105,7 @@ impl State {
             finished: false,
             failure: None,
             scheduler: Scheduler::default(),
+            ownership: Ownership::default(),
         }
     }
 
@@ -484,7 +487,11 @@ macro_rules! source_dispatch {
                     }
 
                     $module::Event::Cancelled => {
+                        let current = state.ownership.cancel(&source.id());
+
                         source.destroy();
+
+                        state.emit(format_args!("source cancelled current={current}",));
                     }
 
                     _ => {}
@@ -504,9 +511,12 @@ fn publish(
     handle: &QueueHandle<State>,
     store: &StoreDirectory,
     clear: bool,
+    state: &mut State,
 ) -> Result<()> {
     let Some(publication) = Publication::prepare(store)? else {
         if clear {
+            state.ownership.clear();
+
             match device {
                 Device::Ext(device) => {
                     device.set_selection(None);
@@ -533,6 +543,8 @@ fn publish(
                 source.offer(media);
             }
 
+            state.ownership.submit(source.id());
+
             device.set_selection(Some(&source));
         }
 
@@ -543,6 +555,8 @@ fn publish(
                 source.offer(media);
             }
 
+            state.ownership.submit(source.id());
+
             device.set_selection(Some(&source));
         }
 
@@ -551,7 +565,11 @@ fn publish(
         }
     }
 
-    println!("published {id}");
+    debug_assert!(state.ownership.has_submitted());
+
+    state.emit(format_args!("published {id}"));
+
+    state.check()?;
 
     Ok(())
 }
@@ -570,7 +588,7 @@ fn provide_loop(
 
     let handle = queue.handle();
 
-    publish(manager, device, &handle, &store, false)?;
+    publish(manager, device, &handle, &store, false, state)?;
 
     connection.flush()?;
 
@@ -589,7 +607,7 @@ fn provide_loop(
         }
 
         if !events.is_empty() {
-            publish(manager, device, &handle, &store, true)?;
+            publish(manager, device, &handle, &store, true, state)?;
         }
 
         state.scheduler.expire();

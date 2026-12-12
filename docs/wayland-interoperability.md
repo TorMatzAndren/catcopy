@@ -422,3 +422,38 @@ possible compositor or producer failure.
 Measured acceptance:
 
 - PASS: Actual inactivity expiry after 30.010s
+
+## CC1-11E.2A — Submitted source lifecycle
+
+Both EXT and WLR source cancellation events now feed
+one shared source lifecycle tracker.
+
+Tracking uses the actual protocol ObjectId rather than
+native payload identity or representation hashes.
+
+Submitting a replacement supersedes the tracked source.
+Delayed cancellation of an earlier source cannot
+invalidate the replacement.
+
+Explicit native clear releases submitted-source tracking.
+Delayed or duplicate cancellation is harmless.
+
+The tracker intentionally describes submitted source
+state, not authenticated compositor ownership.
+
+A subsequent synchronization stage must establish an
+appropriate protocol reconciliation boundary before
+classifying graphical selection notifications.
+
+Actual KWin qualification distinguishes cancellation of
+superseded sources from cancellation of the current
+submitted source following external replacement.
+
+Existing outgoing transfer lifetimes remain independent
+of source tracking. Native storage, incoming streaming
+and outgoing streaming are unchanged.
+
+No proprietary MIME identity marker is introduced.
+No additional thread or dependency is required.
+
+This checkpoint does not yet enable unified synchronization.
