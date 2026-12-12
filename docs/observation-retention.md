@@ -407,3 +407,46 @@ metadata and event-driven pending delivery are not
 implemented by this checkpoint.
 
 Production retention remains disabled.
+
+## CC1-09C.2: End-to-end Register delivery qualification
+
+The actual native executable, existing ClipboardBytes
+classification implementation and actual Register
+ingestion interface are exercised together.
+
+The fixture uses isolated selection and Register
+storage with synthetic evidence.
+
+The consumer obtains retained metadata and exact
+identity-bound representation bytes.
+
+Byte count and SHA-256 are independently checked
+before classification and ingestion.
+
+Register ingestion includes native publication
+identity.
+
+Acknowledgement follows a matching successful
+Register receipt.
+
+The acceptance fixture exercises rapid publication,
+independent clearing, identical intentional copies,
+and repeated ingestion after a simulated lost
+acknowledgement.
+
+The fixture currently supports exact UTF-8 text
+delivery. It refuses silently transformed content.
+
+It does not replace the production ClipboardBytes
+application or its existing Register adapter.
+
+Chronological metadata, complete representation
+classification, event-driven consumer operation,
+CLI privacy propagation and production migration
+remain outstanding.
+
+The interrupted delivery fixture simulates a
+missing acknowledgement; it does not yet terminate
+the consumer process at that boundary.
+
+Production history remains untouched.
