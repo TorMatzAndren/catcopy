@@ -16,6 +16,10 @@ enum Operation {
     Types,
     Watch,
     Inspect,
+    Pending,
+    PendingInspect,
+    PendingPaste,
+    Acknowledge,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -32,6 +36,10 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--types"
                 | "--watch"
                 | "--inspect"
+                | "--pending"
+                | "--pending-inspect"
+                | "--pending-paste"
+                | "--acknowledge"
                 | "--mime"
                 | "--representation"
                 | "--once"
@@ -47,6 +55,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut command: Option<Vec<OsString>> = None;
     let mut consume = false;
     let mut expected_id: Option<PayloadId> = None;
+    let mut pending_id: Option<PayloadId> = None;
     let mut selection = None;
     let mut directory = None;
     let mut media_type: Option<MediaType> = None;
@@ -81,6 +90,37 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     Some("--inspect") => Operation::Inspect,
                     _ => Operation::Clear,
                 });
+            }
+
+            Some("--pending") => {
+                if operation.is_some() {
+                    return Err(invalid("Specify exactly one clipboard operation"));
+                }
+
+                operation = Some(Operation::Pending);
+            }
+
+            Some("--pending-inspect" | "--pending-paste" | "--acknowledge") => {
+                if operation.is_some() {
+                    return Err(invalid("Specify exactly one clipboard operation"));
+                }
+
+                operation = Some(match argument.to_str() {
+                    Some("--pending-inspect") => Operation::PendingInspect,
+                    Some("--pending-paste") => Operation::PendingPaste,
+                    _ => Operation::Acknowledge,
+                });
+
+                let value = arguments
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| invalid("Missing pending publication identity"))?;
+
+                pending_id = Some(
+                    value
+                        .parse::<PayloadId>()
+                        .map_err(|_| invalid("Invalid pending publication identity"))?,
+                );
             }
 
             Some("--once") => {
@@ -173,7 +213,13 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     if media_type.is_some()
         && matches!(
             operation,
-            Operation::Clear | Operation::Types | Operation::Watch | Operation::Inspect
+            Operation::Clear
+                | Operation::Types
+                | Operation::Watch
+                | Operation::Inspect
+                | Operation::Pending
+                | Operation::PendingInspect
+                | Operation::Acknowledge
         )
     {
         return Err(invalid("MIME selection requires copy or paste"));
@@ -196,6 +242,20 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     if command.is_some() && (!matches!(operation, Operation::Copy) || !representations.is_empty()) {
         return Err(invalid(
             "Command capture requires copy without representations",
+        ));
+    }
+
+    if selection.is_some()
+        && matches!(
+            operation,
+            Operation::Pending
+                | Operation::PendingInspect
+                | Operation::PendingPaste
+                | Operation::Acknowledge
+        )
+    {
+        return Err(invalid(
+            "Pending observations are independent of selection names",
         ));
     }
 
@@ -302,5 +362,45 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         Operation::Watch => crate::watch::run(&store, selection),
 
         Operation::Clear => store.clear_selection(selection),
+
+        Operation::Pending => {
+            let identities = store.pending_observations()?;
+
+            let mut output = io::stdout().lock();
+
+            for id in identities {
+                writeln!(output, "{id}")?;
+            }
+
+            output.flush()
+        }
+
+        Operation::PendingInspect => {
+            let id = pending_id.ok_or_else(|| invalid("Missing pending publication identity"))?;
+
+            let snapshot = store.open_pending_observation(id)?;
+
+            crate::inspect_selection::write_metadata(snapshot.metadata(), "clipboard")
+        }
+
+        Operation::PendingPaste => {
+            let id = pending_id.ok_or_else(|| invalid("Missing pending publication identity"))?;
+
+            let snapshot = store.open_pending_observation(id)?;
+
+            let mut output = io::stdout().lock();
+
+            snapshot.paste(media_type.as_ref(), &mut output)?;
+
+            output.flush()
+        }
+
+        Operation::Acknowledge => {
+            let id = pending_id.ok_or_else(|| invalid("Missing pending publication identity"))?;
+
+            store.acknowledge_observation(id)?;
+
+            Ok(())
+        }
     }
 }

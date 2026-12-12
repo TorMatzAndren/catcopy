@@ -364,3 +364,46 @@ CLI privacy options and graphical round-trip privacy
 acceptance remain outstanding.
 
 Production retention remains disabled.
+
+## CC1-09C.1: Native pending delivery CLI
+
+The native executable exposes:
+
+    catcopy-native --pending
+    catcopy-native --pending-inspect ID
+    catcopy-native --pending-paste ID
+    catcopy-native --pending-paste ID --mime TYPE
+    catcopy-native --acknowledge ID
+
+All operations support the existing store selection
+configuration.
+
+Pending delivery operations are independent of named
+clipboard selections.
+
+Enumeration emits one publication identity per line.
+
+Pending inspection shares the existing native metadata
+JSON serializer.
+
+Pending paste emits exact representation bytes.
+
+Acknowledgement is idempotent and produces no payload
+output.
+
+Pending retrieval does not consume evidence.
+
+The consumer must verify content integrity and establish
+successful Register ingestion before acknowledgement.
+
+Metadata inspection describes stored integrity rather
+than freshly verified bytes.
+
+Enumeration remains identity ordered rather than
+chronologically ordered.
+
+Compatibility CLI privacy propagation, chronological
+metadata and event-driven pending delivery are not
+implemented by this checkpoint.
+
+Production retention remains disabled.

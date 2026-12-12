@@ -42,6 +42,13 @@ pub fn run(store: &StoreDirectory, selection: &str) -> io::Result<()> {
 
     let metadata = snapshot.metadata();
 
+    write_metadata(metadata, selection)
+}
+
+pub(crate) fn write_metadata(
+    metadata: catcopy_store::SelectionMetadata,
+    selection: &str,
+) -> io::Result<()> {
     let mut output = io::stdout().lock();
 
     output.write_all(b"{\"schema_version\":1,\"selection\":")?;
