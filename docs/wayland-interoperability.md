@@ -316,3 +316,68 @@ admission, MIME negotiation and graphical history policy.
 
 No existing outgoing provider or native store implementation
 has changed.
+
+## CC1-11D.2A — Actual graphical acquisition
+
+The optional --acquire operation receives ordinary
+clipboard offers through the negotiated data-control
+protocol without changing graphical selection ownership.
+
+Valid MIME representations are acquired sequentially
+into private anonymous staging files. Non-MIME targets
+and known privacy metadata are not stored as ordinary
+representations.
+
+Completed representations are committed together
+through native conditional atomic bundle publication.
+
+Observed graphical generation replacement cancels
+incomplete earlier acquisition. Native selection
+replacement invalidates the capture expectation.
+
+All acquired publications are temporarily excluded
+from history pending graphical privacy qualification.
+
+Graphical clear cancels acquisition without clearing
+the native selection. This is the acquire-only policy,
+not the final unified synchronization contract.
+
+Existing graphical offers are acquired on startup.
+Repeated identical graphical copies remain distinct
+native publications.
+
+The scheduler integrates Wayland socket readiness,
+native selection notifications and incoming pipe
+readiness. No periodic idle polling or transfer
+worker thread is required.
+
+The 30-second inactivity deadline is provisional.
+
+Actual KWin qualification covers startup acquisition,
+UTF-8 multi-MIME offers, empty and binary data,
+16 MiB streaming, identical copies, independent
+primary selection, history exclusion and idle behavior.
+
+The native conditional commitment prevents overwriting
+a changed native publication. Wayland generation
+validation covers observed protocol events; it is not
+a globally atomic transaction with compositor state.
+
+Source interruption, actual stalled acquisitions,
+resource admission, socket backpressure, privacy
+reconciliation and EXT compositor qualification
+remain outstanding.
+
+This is not yet a unified synchronization service.
+
+### Actual acquisition measurements
+
+- Acquisition elapsed: 0 bytes, 0.006529s
+- Acquisition elapsed: 65536 bytes, 0.087897s
+- Acquisition elapsed: 16777216 bytes, 0.049257s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2764 kB
+- Pss:                1128 kB
+- Private_Dirty:      1120 kB

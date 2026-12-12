@@ -5,6 +5,7 @@
 //! This initial component establishes connection
 //! and protocol capability negotiation only.
 
+mod acquisition;
 mod capabilities;
 mod observe;
 mod publication;
@@ -22,7 +23,7 @@ use wayland_protocols::ext::data_control::v1::client::ext_data_control_manager_v
 
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1;
 
-fn connect(observe: bool, provide: bool) -> Result<(), Box<dyn Error>> {
+fn connect(observe: bool, provide: bool, acquire: bool) -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
 
     let (globals, queue) = registry_queue_init::<observe::State>(&connection)?;
@@ -72,8 +73,8 @@ fn connect(observe: bool, provide: bool) -> Result<(), Box<dyn Error>> {
 
     let negotiated = capabilities.negotiate()?;
 
-    if observe || provide {
-        return observe::run(connection, globals, queue, negotiated, provide);
+    if observe || provide || acquire {
+        return observe::run(connection, globals, queue, negotiated, provide, acquire);
     }
 
     println!("protocol={}", negotiated.protocol.as_str());
@@ -95,16 +96,18 @@ fn run() -> Result<(), Box<dyn Error>> {
             Ok(())
         }
 
-        [argument] if argument == "--probe" => connect(false, false),
+        [argument] if argument == "--probe" => connect(false, false, false),
 
-        [argument] if argument == "--observe" => connect(true, false),
+        [argument] if argument == "--observe" => connect(true, false, false),
 
-        [argument] if argument == "--provide" => connect(false, true),
+        [argument] if argument == "--provide" => connect(false, true, false),
+
+        [argument] if argument == "--acquire" => connect(false, false, true),
 
         [argument] if argument == "--help" || argument == "-h" => {
             println!(
                 "Usage: catcopy-wayland \
-                 --probe | --observe | --provide | --version | --help"
+                 --probe | --observe | --provide | --acquire | --version | --help"
             );
 
             Ok(())
