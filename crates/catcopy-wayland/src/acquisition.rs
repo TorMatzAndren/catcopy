@@ -5,6 +5,8 @@
 
 use catcopy_core::{MediaType, PayloadId};
 
+use crate::privacy;
+
 use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use catcopy_wayland::{
@@ -23,6 +25,7 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct Capture {
     pub generation: u64,
     pub expected: Option<PayloadId>,
+    history: HistoryPolicy,
     remaining: VecDeque<(String, MediaType)>,
     completed: Vec<(MediaType, File)>,
     active: Option<(MediaType, Incoming)>,
@@ -46,19 +49,19 @@ pub fn current_id(store: &StoreDirectory) -> io::Result<Option<PayloadId>> {
 }
 
 impl Capture {
-    pub fn new(store: &StoreDirectory, generation: u64, offered: &[String]) -> io::Result<Self> {
+    pub fn new(
+        store: &StoreDirectory,
+        generation: u64,
+        offered: &[String],
+        history: HistoryPolicy,
+    ) -> io::Result<Self> {
         let mut remaining = VecDeque::new();
         let mut seen = BTreeSet::new();
 
         for declaration in offered {
             // Metadata and compatibility targets
             // are not ordinary payload representations.
-            if matches!(
-                declaration.as_str(),
-                "application/x-kde-passwordManagerHint"
-                    | "application/x-jarri-catcopy-private"
-                    | "_JARRI_CATCOPY_PRIVATE"
-            ) {
+            if privacy::is_hint(declaration) {
                 continue;
             }
 
@@ -74,6 +77,7 @@ impl Capture {
         Ok(Self {
             generation,
             expected: current_id(store)?,
+            history,
             remaining,
             completed: Vec::new(),
             active: None,
@@ -145,13 +149,13 @@ impl Capture {
             return Ok(None);
         }
 
-        // All graphical acquisitions are deliberately
-        // excluded from history at this checkpoint.
+        // Commit the eligibility established for
+        // this particular graphical offer.
         let result = store.copy_bundle_if_with_history(
             "clipboard",
             self.expected,
             self.completed,
-            HistoryPolicy::Exclude,
+            self.history,
         )?;
 
         Ok(result.map(|index| index.id))

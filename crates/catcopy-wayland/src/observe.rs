@@ -749,7 +749,10 @@ fn transfer_loop(
                         .get(&offer.id())
                         .ok_or("Missing graphical offer declarations")?;
 
-                    let mut next = Capture::new(&store, state.generation, offered)?;
+                    let history =
+                        crate::privacy::history_policy(synchronize, state.generation == 1, offered);
+
+                    let mut next = Capture::new(&store, state.generation, offered, history)?;
 
                     if request_next(&store, state, &mut next)? {
                         capture = Some(next);

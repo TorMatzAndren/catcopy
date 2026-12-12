@@ -285,6 +285,22 @@ with tempfile.TemporaryDirectory(
                 timeout=5,
             ).stdout
 
+        def pending_entries():
+            return set(
+                cc("--pending").splitlines()
+            )
+
+        def verify_retained(expected_id, before):
+            after = pending_entries()
+
+            assert before <= after
+
+            added = after - before
+
+            assert len(added) == 1, added
+
+            assert expected_id.encode() in next(iter(added))
+
         def identity():
             return json.loads(
                 cc("--inspect")
@@ -407,6 +423,8 @@ with tempfile.TemporaryDirectory(
 
         print("===== EXTERNAL REPLACEMENT =====")
 
+        history_before = pending_entries()
+
         external = b"External graphical replacement"
 
         owner = copy(
@@ -424,12 +442,18 @@ with tempfile.TemporaryDirectory(
 
         graphical_exact(external)
 
-        assert cc("--pending") == b""
+        verify_retained(
+            external_id,
+            history_before,
+        )
 
+        print("PASS: Ordinary external publication retained")
         print("PASS: External acquisition synchronized")
         print("PASS: Native notification does not reclaim ownership")
 
         print("===== IDENTICAL EXTERNAL COPIES =====")
+
+        history_before = pending_entries()
 
         repeated = copy(
             external,
@@ -444,6 +468,11 @@ with tempfile.TemporaryDirectory(
 
         assert repeated.poll() is None
 
+        verify_retained(
+            repeated_id,
+            history_before,
+        )
+
         print("PASS: Identical external bytes retain distinct identities")
 
         print("===== ALTERNATING PUBLICATIONS =====")
@@ -455,6 +484,8 @@ with tempfile.TemporaryDirectory(
                 b"Same bytes in both directions"
             )
 
+            history_before_native = pending_entries()
+
             native_id = publish(payload)
 
             expect_publication(native_id)
@@ -464,7 +495,12 @@ with tempfile.TemporaryDirectory(
 
             settled(native_id, payload)
 
-            pending_before = cc("--pending")
+            verify_retained(
+                native_id,
+                history_before_native,
+            )
+
+            pending_before = pending_entries()
 
             owner = copy(
                 payload,
@@ -479,7 +515,10 @@ with tempfile.TemporaryDirectory(
 
             assert owner.poll() is None
 
-            assert cc("--pending") == pending_before
+            verify_retained(
+                graphical_id,
+                pending_before,
+            )
 
             print(
                 f"PASS: Alternation {index + 1}, "
@@ -510,7 +549,7 @@ with tempfile.TemporaryDirectory(
             f"{elapsed:.6f}s",
         )
 
-        pending_before = cc("--pending")
+        pending_before = pending_entries()
 
         started = time.monotonic()
 
@@ -528,7 +567,11 @@ with tempfile.TemporaryDirectory(
         settled(graphical_id, payload)
 
         assert owner.poll() is None
-        assert cc("--pending") == pending_before
+
+        verify_retained(
+            graphical_id,
+            pending_before,
+        )
 
         print(
             "Incoming synchronization:",
@@ -541,6 +584,33 @@ with tempfile.TemporaryDirectory(
             "PASS: Exact bidirectional SHA-256:",
             hashlib.sha256(payload).hexdigest(),
         )
+
+        print("===== PRIVACY METADATA IS NOT PAYLOAD =====")
+
+        history_before = pending_entries()
+
+        marker = copy(
+            b"secret",
+            "application/x-kde-passwordManagerHint",
+        )
+
+        event(
+            lambda line: line.startswith(b"selection ")
+                and b"present=true" in line
+        )
+
+        event(
+            lambda line: line.startswith(b"mime ")
+                and b"passwordManagerHint" in line
+        )
+
+        settled(graphical_id, payload)
+
+        assert marker.poll() is None
+
+        assert pending_entries() == history_before
+
+        print("PASS: Privacy metadata alone creates no publication")
 
         print("===== INDEPENDENT PRIMARY SELECTION =====")
 
@@ -694,6 +764,8 @@ with tempfile.TemporaryDirectory(
 
             time.sleep(0.02)
 
+        history_before_startup = pending_entries()
+
         with diagnostics.open("ab") as output:
             observer = start(
                 [adapter, "--sync"],
@@ -710,6 +782,10 @@ with tempfile.TemporaryDirectory(
         assert startup_id != baseline_id
 
         settled(startup_id, existing)
+
+        assert pending_entries() == history_before_startup
+
+        print("PASS: Startup acquisition excluded from history")
 
         assert owner.poll() is None
 

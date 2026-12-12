@@ -576,3 +576,51 @@ resident worker thread is introduced.
 - RSS: 2940 kB
 - Pss:                1157 kB
 - Private_Dirty:      1148 kB
+
+## CC1-11F.1 — Incoming graphical history eligibility
+
+Unified synchronization establishes history eligibility
+for each newly observed graphical offer.
+
+Ordinary live graphical acquisitions use the existing
+configured native observation retention mechanism.
+
+Initial graphical acquisition remains excluded from
+history because its provenance predates observation.
+
+Known KDE and Jarri privacy indications exclude the
+entire graphical publication. These declarations are
+not acquired as ordinary payload representations.
+
+Diagnostic acquire-only operation remains excluded
+from history.
+
+The policy belongs to an individual capture. Identical
+content does not inherit privacy state from previous
+unrelated publications.
+
+Native conditional publication preserves the established
+history eligibility at the atomic commitment boundary.
+
+Actual synchronization acceptance verifies that ordinary
+graphical copies create one retained native observation,
+that native copies are not reimported, and that identical
+deliberate copies remain separately retained.
+
+Marker-only graphical offers do not replace native data
+or create historical observations.
+
+Startup acquisition creates no historical observation.
+
+Privacy marker classification is advisory. It does not
+constitute access control or authenticate source identity.
+
+Outgoing private publication remains unsupported until
+its graphical indications are implemented and qualified.
+
+Mixed private payload and marker interoperability,
+external clipboard-manager persistence reconciliation,
+and complete ClipboardBytes/Register delivery acceptance
+remain subsequent qualification boundaries.
+
+Existing production components remain unchanged.
