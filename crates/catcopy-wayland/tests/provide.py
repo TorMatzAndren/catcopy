@@ -475,22 +475,84 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Native clear propagated")
 
-        # Privacy is deliberately fail-closed until
-        # explicit graphical indications are implemented.
+
+        private = b"Synthetic private fixture"
+
+        history_before = cc("--pending")
+
         cc(
             "--copy",
             "--private",
             "--mime", "text/plain",
-            data=b"Synthetic private fixture",
+            data=private,
         )
 
-        observer.wait(timeout=5)
+        event(
+            lambda line: line.startswith(
+                b"published "
+            )
+        )
 
-        assert observer.returncode != 0
+        expect_payload("text/plain", private)
 
-        assert cc("--paste") == b"Synthetic private fixture"
+        expect_payload(
+            "application/x-kde-passwordManagerHint",
+            b"secret",
+        )
 
-        print("PASS: Unsupported private publication fails closed")
+        expect_payload(
+            "application/x-jarri-catcopy-private",
+            b"exclude",
+        )
+
+        assert cc("--paste") == private
+
+        assert cc("--pending") == history_before
+
+        assert observer.poll() is None
+
+        print("PASS: Private outgoing payload remains usable")
+        print("PASS: Both privacy indications delivered exactly")
+        print("PASS: Private publication creates no history")
+
+        # Deliberately publish identical ordinary bytes.
+        cc(
+            "--copy",
+            "--mime", "text/plain",
+            data=private,
+        )
+
+        event(
+            lambda line: line.startswith(
+                b"published "
+            )
+        )
+
+        deadline = time.monotonic() + 5
+
+        while True:
+            types = command(
+                "wl-paste",
+                "--list-types",
+            ).splitlines()
+
+            if (
+                b"text/plain" in types
+                and b"application/x-kde-passwordManagerHint"
+                    not in types
+                and b"application/x-jarri-catcopy-private"
+                    not in types
+            ):
+                break
+
+            assert observer.poll() is None
+            assert time.monotonic() < deadline
+
+            time.sleep(0.02)
+
+        expect_payload("text/plain", private)
+
+        print("PASS: Later ordinary copy carries no stale privacy")
 
     finally:
         for process in reversed(processes):

@@ -477,7 +477,29 @@ fn open_store() -> io::Result<StoreDirectory> {
     }
 }
 
+/// Privacy indications contain only a few fixed bytes.
+/// The supplied pipe must never block the event loop.
+fn send_hint(fd: OwnedFd, value: &[u8]) -> io::Result<()> {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+
+    let flags = fcntl_getfl(&fd)?;
+
+    fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?;
+
+    let mut output = std::fs::File::from(fd);
+
+    output.write_all(value)
+}
+
 fn send_representation(state: &mut State, publication: &Publication, media: &str, fd: OwnedFd) {
+    if let Some(value) = publication.hint_value(media) {
+        if let Err(error) = send_hint(fd, value) {
+            eprintln!("catcopy-wayland: privacy indication transfer: {error}",);
+        }
+
+        return;
+    }
+
     match publication.reader(media) {
         Ok(Some(reader)) => match Transfer::new(reader, fd) {
             Ok(transfer) => {

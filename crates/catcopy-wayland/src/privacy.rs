@@ -5,6 +5,22 @@
 
 use catcopy_store::HistoryPolicy;
 
+pub const KDE_HINT: &str = "application/x-kde-passwordManagerHint";
+
+pub const NATIVE_HINT: &str = "application/x-jarri-catcopy-private";
+
+pub const OUTGOING_HINTS: [&str; 2] = [KDE_HINT, NATIVE_HINT];
+
+/// Advisory values understood by the corresponding
+/// consumers. They are never ordinary payloads.
+pub fn hint_value(media: &str) -> Option<&'static [u8]> {
+    match media {
+        KDE_HINT => Some(b"secret"),
+        NATIVE_HINT => Some(b"exclude"),
+        _ => None,
+    }
+}
+
 pub fn is_hint(declaration: &str) -> bool {
     [
         "application/x-kde-passwordManagerHint",

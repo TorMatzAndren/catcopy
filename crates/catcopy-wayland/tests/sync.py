@@ -791,11 +791,12 @@ with tempfile.TemporaryDirectory(
 
         print("PASS: Existing graphical offer preserved on restart")
 
-        print("===== PRIVATE PUBLICATION BOUNDARY =====")
+
+        print("===== PRIVATE BIDIRECTIONAL PUBLICATION =====")
 
         private = b"Synthetic private fixture"
 
-        pending_before = cc("--pending")
+        pending_before = pending_entries()
 
         cc(
             "--copy",
@@ -804,20 +805,165 @@ with tempfile.TemporaryDirectory(
             data=private,
         )
 
-        observer.wait(timeout=5)
+        private_id = identity()
 
-        assert observer.returncode != 0
+        expect_publication(private_id)
+        expect_echo_suppression()
 
-        assert cc("--paste") == private
-        assert cc("--pending") == pending_before
+        graphical_exact(private)
+
+        assert paste(
+            "application/x-kde-passwordManagerHint"
+        ) == b"secret"
+
+        assert paste(
+            "application/x-jarri-catcopy-private"
+        ) == b"exclude"
+
+        settled(private_id, private)
+
+        assert pending_entries() == pending_before
+
+        print("PASS: Private native publication synchronized")
+        print("PASS: Private synchronization creates no historical echo")
+
+        # Same bytes, new ordinary publication.
+        ordinary_id = publish(private)
+
+        assert ordinary_id != private_id
+
+        expect_publication(ordinary_id)
+        expect_echo_suppression()
+
+        graphical_exact(private)
+
+        settled(ordinary_id, private)
+
+        verify_retained(
+            ordinary_id,
+            pending_before,
+        )
+
+        types = command(
+            "wl-paste",
+            "--list-types",
+        ).splitlines()
+
+        assert (
+            b"application/x-kde-passwordManagerHint"
+            not in types
+        )
+
+        assert (
+            b"application/x-jarri-catcopy-private"
+            not in types
+        )
+
+        print("PASS: Identical ordinary copy remains history-eligible")
+        print("PASS: Private state does not contaminate replacement")
+
+        print("===== MIXED EXTERNAL PRIVATE OFFER =====")
+
+        # A separate isolated native store and provider
+        # act as an independent graphical source.
+        external_store = root / "external-private-store"
+        external_store.mkdir(mode=0o700)
+
+        external_env = dict(env)
+        external_env["CATCOPY_STORE"] = str(external_store)
+
+        external_payload = b"Independent mixed private offer"
+
+        subprocess.run(
+            [
+                native,
+                "--copy",
+                "--private",
+                "--mime", "application/octet-stream",
+            ],
+            input=external_payload,
+            env=external_env,
+            capture_output=True,
+            check=True,
+            timeout=5,
+        )
+
+        history_before = pending_entries()
+
+        with (root / "external-provider.log").open("wb") as output:
+            external_provider = subprocess.Popen(
+                [adapter, "--provide"],
+                env=external_env,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=output,
+                start_new_session=True,
+            )
+
+            processes.append(external_provider)
+
+        imported_id = expect_import(external_payload)
+
+        assert imported_id != ordinary_id
+
+        settled(imported_id, external_payload)
+
+        assert external_provider.poll() is None
+
+        assert pending_entries() == history_before
+
+        metadata = json.loads(
+            cc("--inspect")
+        )
+
+        representations = metadata["representations"]
+
+        print(
+            "Mixed external representation metadata:",
+            json.dumps(representations, sort_keys=True),
+        )
+
+        assert len(representations) == 1, representations
+
+        assert [
+            item['mime_type']
+            for item in representations
+        ] == ["application/octet-stream"], representations
+
+        assert paste(
+            "application/x-kde-passwordManagerHint"
+        ) == b"secret"
+
+        print("PASS: Mixed external private offer acquired")
+        print("PASS: Privacy metadata excluded from native bundle")
+        print("PASS: External private acquisition creates no history")
+
+        # A genuine ordinary graphical copy of those
+        # same bytes must remain historically eligible.
+        owner = copy(
+            external_payload,
+            "application/octet-stream",
+        )
+
+        ordinary_external_id = expect_import(
+            external_payload
+        )
+
+        assert ordinary_external_id != imported_id
+
+        settled(
+            ordinary_external_id,
+            external_payload,
+        )
+
+        verify_retained(
+            ordinary_external_id,
+            history_before,
+        )
 
         assert owner.poll() is None
 
-        assert paste(
-            "application/octet-stream"
-        ) == existing
-
-        print("PASS: Unsupported private publication fails closed")
+        print("PASS: Later identical external copy retained normally")
 
         print("===== BIDIRECTIONAL SYNCHRONIZATION ACCEPTED =====")
 

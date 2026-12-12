@@ -624,3 +624,91 @@ and complete ClipboardBytes/Register delivery acceptance
 remain subsequent qualification boundaries.
 
 Existing production components remain unchanged.
+
+## CC1-11F.2A — Private publication interoperability
+
+Private native publications can be exposed through
+the optional Wayland provider and synchronization
+operations without creating historical observations.
+
+History eligibility is retained with the individual
+publication descriptor, independently of subsequent
+selection replacement.
+
+Private sources advertise two advisory declarations:
+
+- application/x-kde-passwordManagerHint: secret
+- application/x-jarri-catcopy-private: exclude
+
+Ordinary sources advertise neither indication.
+
+Privacy indications are reserved adapter metadata,
+not native payload representations. Reserved user
+payload declarations are not advertised as ordinary
+graphical representations.
+
+Fixed metadata responses use immediate nonblocking
+writes. Delivery failure is local to the individual
+request. Reliable metadata delivery to backpressured
+descriptors has not yet been established.
+
+Ordinary payload delivery retains the existing
+bounded outgoing scheduler and positional readers.
+
+Actual KWin qualification covers private outgoing
+payloads, both exact privacy indication values,
+private synchronization echo suppression, and mixed
+external private offers supplied by an independent
+provider using an isolated native store.
+
+The acquired private bundle contains exactly the
+ordinary payload representation. Privacy indication
+representations are excluded.
+
+Subsequent deliberate ordinary copies of identical
+bytes remain independently eligible for retention.
+
+The initial mixed-offer acceptance stopped at its
+representation inspection assertion. R1 establishes
+the actual native CLI inspection schema and retains
+strict representation cardinality and MIME checks.
+
+Privacy indications communicate history exclusion.
+They do not encrypt data or prohibit other clipboard
+clients from accessing or retaining it.
+
+Arbitrary external clipboard-manager persistence
+and complete ClipboardBytes/Register delivery remain
+outstanding qualification boundaries.
+
+Existing production components remain unchanged.
+
+### Initial measured synchronization evidence
+
+- Outgoing 16 MiB: 20.906 ms
+- Incoming 16 MiB: 72.564 ms
+- PSS: 1128 KiB
+- RSS: 2832 KiB
+- Private dirty memory: 1120 KiB
+- Threads: 1
+- Observed idle CPU ticks: 0
+- Observed idle context switches: 0
+
+Individual end-to-end measurements, not statistical
+throughput benchmarks.
+
+### Repeated qualification evidence
+
+- Outgoing synchronization: 16777216 bytes 0.031226s
+- Incoming synchronization: 16777216 bytes 0.070476s
+- Idle CPU ticks: 0
+- Idle context switches: 0
+- Threads: 1
+- RSS: 2852 kB
+- Pss:                1149 kB
+- Private_Dirty:      1140 kB
+- Mixed external representation metadata: [{"byte_count": 31, "default": true, "mime_type": "application/octet-stream", "sha256": "8c39e5ef26150999a022d362e08fe66134fa51b17595d0c49f2094be71d1b0fa"}]
+- PASS: Mixed external private offer acquired
+- PASS: Privacy metadata excluded from native bundle
+- PASS: External private acquisition creates no history
+- PASS: Later identical external copy retained normally
