@@ -290,7 +290,7 @@ raise SystemExit(result.returncode)
         ),
         (
             "--to", "test-host",
-            "--batch", "report", "--show",
+            "--batch", "report", "--append",
         ),
     ):
         result = c(
@@ -544,10 +544,388 @@ raise SystemExit(result.returncode)
 
     print("PASS: Local command destination bypasses SSH")
 
+    # Qualify remote export from committed local batches.
+    batch = "remote-research"
+
+    native("--copy", data=b"local batch sentinel")
+
+    local_before = inspect(local)
+
+    def report():
+        return native(
+            "--batch", batch, "--show",
+        )
+
+    def batch_command(
+        *arguments,
+        expected=0,
+    ):
+        result = subprocess.run(
+            [
+                str(executable),
+                "--to", "test-host",
+                "--batch", batch,
+                *arguments,
+            ],
+            cwd=root,
+            env=environment,
+            input=b"",
+            capture_output=True,
+            start_new_session=True,
+            timeout=10,
+        )
+
+        assert result.returncode == expected, (
+            arguments,
+            result.returncode,
+            result.stderr,
+        )
+
+        assert inspect(local) == local_before
+
+        return result
+
+    native(
+        "--batch", batch, "--append",
+        data=b"independent initial record\n",
+    )
+
+    remote_before = inspect(remote)
+
+    assert inspect(local) == local_before
+
+    print("PASS: Initial batch accumulation remains independent")
+
+    result = batch_command(
+        "--", "/bin/printf", "%s",
+        "first remote batch command",
+    )
+
+    committed = report()
+
+    assert result.stdout == b""
+
+    assert b"Copied to remote clipboard: test-host" in (
+        result.stderr
+    )
+
+    assert committed.startswith(
+        b"independent initial record\n"
+    )
+
+    assert committed.endswith(
+        b"===== OUTPUT =====\n"
+        b"first remote batch command\n"
+    )
+
+    assert paste(remote) == committed
+
+    print("PASS: Remote batch command delivers complete committed report")
+
+    previous = committed
+
+    result = batch_command(
+        "--quiet", "--raw", "--",
+        sys.executable, "-c",
+        "import os; "
+        "os.write(2, b'failed batch diagnostic'); "
+        "raise SystemExit(37)",
+        expected=37,
+    )
+
+    committed = report()
+
+    assert result.stdout == b""
+    assert result.stderr == b""
+    assert committed.startswith(previous)
+
+    assert committed.endswith(
+        b"===== EXIT STATUS =====\n37\n"
+        b"===== OUTPUT =====\n"
+        b"failed batch diagnostic\n"
+    )
+
+    assert paste(remote) == committed
+
+    print("PASS: Failed batch diagnostics delivered with original exit status")
+
+    remote_before = inspect(remote)
+
+    environment["TEST_SSH_MODE"] = "failure"
+
+    previous = committed
+
+    result = batch_command(
+        "--quiet", "--",
+        sys.executable, "-c",
+        "from pathlib import Path; "
+        "p = Path('executions'); "
+        "p.write_bytes("
+        "(p.read_bytes() if p.exists() else b'') + b'x'"
+        "); "
+        "print('retained after transport failure'); "
+        "raise SystemExit(42)",
+        expected=1,
+    )
+
+    assert b"delivery failed" in result.stderr
+
+    committed = report()
+
+    assert committed.startswith(previous)
+
+    assert committed.endswith(
+        b"===== OUTPUT =====\n"
+        b"retained after transport failure\n\n"
+    )
+
+    assert inspect(remote) == remote_before
+
+    assert (
+        root / "executions"
+    ).read_bytes() == b"x"
+
+    print("PASS: Failed SSH delivery preserves committed batch")
+    print("PASS: Infrastructure failure takes precedence over source status")
+
+    environment["TEST_SSH_MODE"] = "normal"
+
+    result = batch_command(
+        "--quiet", "--show",
+    )
+
+    assert result.stdout == b""
+    assert result.stderr == b""
+
+    assert paste(remote) == committed
+    assert report() == committed
+
+    assert (
+        root / "executions"
+    ).read_bytes() == b"x"
+
+    print("PASS: Batch retry delivers without repeating source execution")
+
+    # A missing executable still creates a diagnostic
+    # report according to accepted batch semantics.
+    result = batch_command(
+        "--quiet", "--",
+        str(root / "missing-batch-executable"),
+        expected=127,
+    )
+
+    committed = report()
+
+    assert paste(remote) == committed
+
+    assert b"===== EXIT STATUS =====\n127\n" in (
+        committed
+    )
+
+    print("PASS: Batch launch failure diagnostics delivered")
+
+    # Preserve option-shaped command arguments.
+    batch_command(
+        "--quiet", "--raw", "--",
+        "/bin/printf", "%s",
+        "--to another-host --stdout",
+    )
+
+    committed = report()
+
+    assert committed.endswith(
+        b"===== OUTPUT =====\n"
+        b"--to another-host --stdout\n"
+    )
+
+    assert paste(remote) == committed
+
+    print("PASS: Batch command argument boundary preserved")
+
+    remote_before = inspect(remote)
+    previous_log = log.read_bytes()
+
+    sentinel = root / "batch-invalid-sentinel"
+
+    invalid_requests = (
+        (
+            "--to", "test-host", "--stdout",
+            "--batch", batch, "--",
+            "/bin/touch", str(sentinel),
+        ),
+        (
+            "--clipboard",
+            "--batch", batch,
+            "--to", "test-host", "--",
+            "/bin/touch", str(sentinel),
+        ),
+        (
+            "--batch", batch,
+            "--to", "test-host",
+            "--to", "other-host",
+            "--show",
+        ),
+        (
+            "--to", "test-host",
+            "--batch", batch, "--append",
+        ),
+        (
+            "--to", "test-host",
+            "--batch", batch, "--clear",
+        ),
+        (
+            "--to", "test-host",
+            "--batch", batch, "--path",
+        ),
+        (
+            "--to", "invalid host",
+            "--batch", batch, "--",
+            "/bin/touch", str(sentinel),
+        ),
+        (
+            "--to", "test-host",
+            "--batch", "missing-batch", "--show",
+        ),
+    )
+
+    for arguments in invalid_requests:
+        result = c(
+            *arguments,
+            data=b"must not append",
+            success=False,
+        )
+
+        assert result.stdout == b""
+        assert result.stderr
+
+        assert report() == committed
+        assert inspect(local) == local_before
+        assert inspect(remote) == remote_before
+        assert log.read_bytes() == previous_log
+
+    assert not sentinel.exists()
+
+    print("PASS: Invalid remote batches rejected before execution or delivery")
+
+    for host in ("test-host", "localhost"):
+        invoke(
+            binary,
+            "--to", host,
+            "--batch", batch, "--show",
+            success=False,
+        )
+
+        assert inspect(local) == local_before
+        assert inspect(remote) == remote_before
+        assert log.read_bytes() == previous_log
+
+    print("PASS: Native batch interface retains its explicit destination contract")
+
+    c(
+        "--quiet",
+        "--batch", batch,
+        "--to", "localhost",
+        "--show",
+    )
+
+    assert paste(local) == committed
+    assert log.read_bytes() == previous_log
+    assert inspect(remote) == remote_before
+
+    print("PASS: Local batch destination bypasses SSH")
+
+    # Verify an active source command cannot publish
+    # a partial batch when externally cancelled.
+    import signal
+    import time
+
+    native("--copy", data=b"cancellation sentinel")
+
+    local_before = inspect(local)
+    remote_before = inspect(remote)
+
+    previous_log = log.read_bytes()
+
+    ready = root / "batch-ready"
+
+    process = subprocess.Popen(
+        [
+            str(executable),
+            "--quiet",
+            "--to", "test-host",
+            "--batch", batch,
+            "--raw", "--",
+            sys.executable, "-c",
+            (
+                "import os, sys, time; "
+                "from pathlib import Path; "
+                "os.write(1, b'partial report'); "
+                "Path(sys.argv[1]).write_text('ready'); "
+                "time.sleep(30)"
+            ),
+            str(ready),
+        ],
+        cwd=root,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+
+    try:
+        deadline = time.monotonic() + 3
+
+        while not ready.exists():
+            assert process.poll() is None
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+
+        assert report() == committed
+
+        process.send_signal(signal.SIGTERM)
+
+        stdout, _ = process.communicate(timeout=6)
+
+        assert process.returncode == 143
+        assert stdout == b""
+
+        assert report() == committed
+        assert inspect(local) == local_before
+        assert inspect(remote) == remote_before
+        assert log.read_bytes() == previous_log
+
+        print("PASS: External cancellation prevents remote batch append and delivery")
+
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+
+            try:
+                process.communicate(timeout=6)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=3)
+
+    native("--batch", batch, "--clear")
+
+    assert not list(
+        (local / ".batches").iterdir()
+    )
+
+    print("PASS: Complete committed batch release")
+
     native("--clear")
     native("--clear", store=remote)
 
-    assert not list(local.iterdir())
+    assert sorted(
+        p.name for p in local.iterdir()
+    ) == [".batches"]
+
+    assert not list(
+        (local / ".batches").iterdir()
+    )
+
     assert not list(remote.iterdir())
 
     print("PASS: Complete preparation and selection release")

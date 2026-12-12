@@ -16,10 +16,11 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Destination {
     Stdout,
     Clipboard,
+    Remote(OsString),
 }
 
 enum Operation {
@@ -46,7 +47,10 @@ pub fn recognizes(arguments: &[OsString]) -> bool {
         match arguments[index].to_str() {
             Some("--") => return false,
             Some("--batch") => return true,
-            Some("--store") => index += 2,
+            Some("--store" | "--to" | "--selection" | "--mime" | "--id") => {
+                index += 2;
+            }
+            Some("--representation") => index += 3,
             _ => index += 1,
         }
     }
@@ -54,7 +58,7 @@ pub fn recognizes(arguments: &[OsString]) -> bool {
     false
 }
 
-fn parse(arguments: &[OsString]) -> io::Result<Options> {
+fn parse(arguments: &[OsString], compatibility: bool) -> io::Result<Options> {
     let mut name = None;
     let mut operation = None;
     let mut destination = None;
@@ -93,6 +97,32 @@ fn parse(arguments: &[OsString]) -> io::Result<Options> {
                     .ok_or_else(|| invalid("Missing store path"))?;
 
                 store = Some(std::path::PathBuf::from(value));
+            }
+
+            Some("--to") => {
+                if !compatibility {
+                    return Err(invalid(
+                        "Remote batch destinations require the compatibility interface",
+                    ));
+                }
+
+                if destination.is_some() {
+                    return Err(invalid("Duplicate batch destination"));
+                }
+
+                index += 1;
+
+                let host = arguments
+                    .get(index)
+                    .ok_or_else(|| invalid("Missing SSH destination"))?;
+
+                crate::remote::validate_host(host.as_os_str())?;
+
+                destination = Some(if crate::remote::is_local_target(host.as_os_str()) {
+                    Destination::Clipboard
+                } else {
+                    Destination::Remote(host.clone())
+                });
             }
 
             Some("--stdout" | "--clipboard") => {
@@ -183,7 +213,7 @@ pub fn run_compatibility(arguments: &[OsString], quiet: bool) -> io::Result<()> 
 }
 
 fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> io::Result<()> {
-    let mut options = parse(arguments)?;
+    let mut options = parse(arguments, compatibility)?;
 
     if compatibility
         && options.destination.is_none()
@@ -208,13 +238,13 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
         Operation::Command(arguments, raw) => {
             let status = crate::batch_command::run(&store, &batches, name, &arguments, raw)?;
 
-            if let Some(destination) = options.destination {
+            if let Some(destination) = &options.destination {
                 export_batch(&store, &batches, name, destination)?;
             }
 
             if compatibility && !quiet {
-                if matches!(options.destination, Some(Destination::Clipboard)) {
-                    writeln!(io::stderr().lock(), "Copied to clipboard")?;
+                if let Some(destination) = &options.destination {
+                    report_destination(destination)?;
                 }
 
                 writeln!(
@@ -251,12 +281,10 @@ fn run_with_policy(arguments: &[OsString], compatibility: bool, quiet: bool) -> 
         Operation::Show => {
             let destination = options.destination.unwrap_or(Destination::Stdout);
 
-            export_batch(&store, &batches, name, destination)?;
+            export_batch(&store, &batches, name, &destination)?;
 
             if compatibility && !quiet {
-                if matches!(destination, Destination::Clipboard) {
-                    writeln!(io::stderr().lock(), "Copied to clipboard")?;
-                }
+                report_destination(&destination)?;
 
                 writeln!(io::stderr().lock(), "Captured batch: {name}")?;
             }
@@ -311,7 +339,7 @@ fn export_batch(
     store: &StoreDirectory,
     batches: &BatchStore,
     name: &str,
-    destination: Destination,
+    destination: &Destination,
 ) -> io::Result<()> {
     let mut reader = batches.open_batch(name)?;
 
@@ -328,6 +356,36 @@ fn export_batch(
             store.copy_selection("clipboard", &mut reader, catcopy_core::PayloadKind::Bytes)?;
 
             Ok(())
+        }
+
+        Destination::Remote(host) => {
+            // Materialize the committed snapshot before
+            // establishing the network connection.
+            let mut prepared = prepare_report(store)?;
+
+            io::copy(&mut reader, &mut prepared)?;
+
+            drop(reader);
+
+            crate::remote::send_prepared(host.as_os_str(), prepared)
+        }
+    }
+}
+
+fn report_destination(destination: &Destination) -> io::Result<()> {
+    match destination {
+        Destination::Stdout => Ok(()),
+
+        Destination::Clipboard => {
+            writeln!(io::stderr().lock(), "Copied to clipboard")
+        }
+
+        Destination::Remote(host) => {
+            writeln!(
+                io::stderr().lock(),
+                "Copied to remote clipboard: {}",
+                host.to_string_lossy(),
+            )
         }
     }
 }

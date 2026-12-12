@@ -78,6 +78,8 @@ Usage:
   c --to HOST
   c --to HOST FILE [FILE ...]
   c --to HOST -- COMMAND [ARG ...]
+  c --to HOST --batch NAME -- COMMAND [ARG ...]
+  c --to HOST --batch NAME --show
 
   c --version
   c --help
@@ -95,7 +97,7 @@ The native backend is independent of graphical sessions.
 Optional graphical interoperability is not yet integrated.
 Remote stdin and framed file capture use optional SSH.
 Remote command capture executes locally.
-Remote batch destinations are not yet enabled.
+Remote batch destinations deliver committed local reports.
 ";
 
 pub fn run(arguments: &[OsString]) -> io::Result<()> {
@@ -325,7 +327,7 @@ fn run_batch(arguments: &[OsString]) -> io::Result<()> {
                 break;
             }
 
-            Some("--batch" | "--store") => {
+            Some("--batch" | "--store" | "--to") => {
                 let value = arguments
                     .get(index + 1)
                     .ok_or_else(|| invalid("Missing batch option value"))?;

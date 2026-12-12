@@ -578,3 +578,86 @@ retains the previously documented limitations.
 
 Remote batch destination integration remains
 outstanding.
+
+## CC1-07D.3C: Remote batch destinations
+
+    c --to HOST --batch NAME -- COMMAND
+    c --to HOST --batch NAME --raw -- COMMAND
+    c --to HOST --batch NAME --show
+
+Source commands execute locally.
+
+Batch reports remain committed in local native
+batch storage.
+
+Remote publication exports a bounded committed
+report snapshot through the existing SSH transport.
+
+Anonymous preparation is completed before network
+transmission. No batch mutation lock is held during
+network delivery.
+
+Successful and unsuccessful source commands retain
+their ordinary batch reporting semantics.
+
+When delivery succeeds, the original command status
+is preserved.
+
+When delivery fails, the committed local report
+remains available and the infrastructure failure
+takes precedence over the source command status.
+
+A subsequent remote --show may deliver the committed
+report without executing the original command again.
+
+No automatic retry or command re-execution occurs.
+
+External cancellation during active source command
+capture prevents append and remote delivery.
+
+Remote delivery preserves local clipboard identity.
+
+Local destination aliases bypass SSH.
+
+Explicit --to is restricted to batch command and
+show operations through the compatibility entry
+points. Independent append, path and clear operations
+do not accept remote destinations.
+
+The explicit native batch interface retains its
+previous independent destination contract.
+
+Batch recognition skips known option operands so
+literal native MIME, selection and representation
+arguments are not mistaken for batch selectors.
+
+The underlying batch storage, command supervision,
+SSH transport and receiver implementations remain
+unchanged.
+
+Remote export uses untyped clipboard bytes. Actual
+file artifact exchange and typed remote representation
+transport are outside this compatibility milestone.
+
+Uncertain remote publication after connection loss
+and cancellation outside active supervised capture
+retain their documented limitations.
+
+The integrated remote compatibility interface is
+qualified using an isolated SSH test double and
+actual native receiver. Physical x86-64 to ARM64
+OpenSSH transport was separately qualified.
+
+An initial acceptance fixture incorrectly expected
+one trailing newline where the source command and
+report framing each contributed a newline.
+
+Exact byte inspection confirmed existing framing.
+The fixture was corrected without modifying runtime
+implementation or removing either newline.
+
+Remote clipboard compatibility feature development
+is closed within the documented native scope.
+
+Production deployment and optional graphical
+interoperability remain outstanding.
