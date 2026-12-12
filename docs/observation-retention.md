@@ -559,3 +559,30 @@ Delayed retry after later successful ingestion requires
 explicit chronological presentation handling.
 
 Production retention remains disabled.
+
+## Client-owned notification subscriptions
+
+The explicit --watch-owned operation requires a pipe
+as standard output.
+
+It waits on both the existing native selection event
+descriptor and the output pipe's terminal conditions.
+
+Normal output readiness is not requested.
+
+Client pipe closure terminates the watcher without
+requiring clipboard activity or periodic polling.
+
+Ordinary --watch behaviour remains unchanged.
+
+The lifetime boundary is the output pipe's readership,
+not a particular numeric parent process identifier.
+
+If another process inherits the client read descriptor,
+the watcher remains connected until that descriptor
+is also closed.
+
+Native acceptance verifies notification parity,
+idle disconnection and repeated watcher lifetimes.
+
+ClipboardBytes uses the owned subscription mode.

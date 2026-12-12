@@ -15,6 +15,7 @@ enum Operation {
     Clear,
     Types,
     Watch,
+    WatchOwned,
     Inspect,
     Pending,
     PendingInspect,
@@ -35,6 +36,7 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--clear"
                 | "--types"
                 | "--watch"
+                | "--watch-owned"
                 | "--inspect"
                 | "--pending"
                 | "--pending-inspect"
@@ -77,7 +79,10 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                 break;
             }
 
-            Some("--copy" | "--paste" | "--clear" | "--types" | "--watch" | "--inspect") => {
+            Some(
+                "--copy" | "--paste" | "--clear" | "--types" | "--watch" | "--watch-owned"
+                | "--inspect",
+            ) => {
                 if operation.is_some() {
                     return Err(invalid("Specify exactly one clipboard operation"));
                 }
@@ -87,6 +92,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     Some("--paste") => Operation::Paste,
                     Some("--types") => Operation::Types,
                     Some("--watch") => Operation::Watch,
+                    Some("--watch-owned") => Operation::WatchOwned,
                     Some("--inspect") => Operation::Inspect,
                     _ => Operation::Clear,
                 });
@@ -216,6 +222,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
             Operation::Clear
                 | Operation::Types
                 | Operation::Watch
+                | Operation::WatchOwned
                 | Operation::Inspect
                 | Operation::Pending
                 | Operation::PendingInspect
@@ -360,6 +367,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
         Operation::Inspect => crate::inspect_selection::run(&store, selection),
 
         Operation::Watch => crate::watch::run(&store, selection),
+
+        Operation::WatchOwned => crate::watch::run_owned(&store, selection),
 
         Operation::Clear => store.clear_selection(selection),
 
