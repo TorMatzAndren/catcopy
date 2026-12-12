@@ -188,3 +188,31 @@ sections describe that milestone, not necessarily
 the current release status.
 
 This summary is the current qualification index.
+
+## Version-promoted source qualification
+
+All five native crates were promoted to version 1.0.0.
+
+Rust formatting, strict Clippy and the complete
+ordinary workspace regression suite passed.
+
+One explicitly designated runtime-filesystem
+performance benchmark remained ignored.
+
+All three release executable version declarations
+were verified.
+
+The companion ClipboardBytes 0.3.0 regression suite
+completed all 92 tests with zero failures, errors
+or skipped tests.
+
+The suite used actual version-promoted native and
+X11 executables, isolated historical storage and
+an isolated Xvfb graphical environment.
+
+The canonical Register implementation passed all
+148 regression tests.
+
+These results qualify the version-promoted source.
+Historical alpha measurements above retain their
+original candidate attribution.
