@@ -1,0 +1,12 @@
+[package]
+name = "catcopy-x11"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Optional X11 interoperability for native CatCopy"
+
+[dependencies]
+catcopy-store = { path = "../catcopy-store" }
+catcopy-core = { path = "../catcopy-core" }
+rustix = { version = "=1.1.5", features = ["event"] }
+x11rb = { version = "=0.13.2", features = ["xfixes"] }

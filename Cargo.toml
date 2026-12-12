@@ -3,6 +3,12 @@ members = [
     "crates/catcopy-core",
     "crates/catcopy-store",
     "crates/catcopy-cli",
+    "crates/catcopy-x11",
+]
+default-members = [
+    "crates/catcopy-core",
+    "crates/catcopy-store",
+    "crates/catcopy-cli",
 ]
 resolver = "3"
 
