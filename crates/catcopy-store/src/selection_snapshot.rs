@@ -210,3 +210,29 @@ impl SelectionSnapshot {
         }
     }
 }
+
+impl SelectionSnapshot {
+    /// Retain one exact representation independently
+    /// of subsequent selection replacement.
+    ///
+    /// Existing MIME validation remains authoritative.
+    /// This does not consume or clear the native selection.
+    pub fn into_representation_reader(
+        self,
+        requested: Option<&MediaType>,
+    ) -> io::Result<crate::RepresentationReader> {
+        match self {
+            Self::Single(reader) => {
+                if let Some(requested) = requested
+                    && reader.effective_media_type() != requested.as_str()
+                {
+                    return Err(unavailable());
+                }
+
+                reader.into_representation_reader()
+            }
+
+            Self::Bundle(reader) => reader.into_representation_reader(requested),
+        }
+    }
+}

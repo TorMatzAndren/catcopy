@@ -190,3 +190,17 @@ impl StoreDirectory {
         Ok(())
     }
 }
+
+impl PayloadReader {
+    pub(crate) fn into_representation_reader(mut self) -> io::Result<crate::RepresentationReader> {
+        use std::io::Seek;
+
+        let length = self.reader.limit();
+
+        let offset = self.reader.get_mut().stream_position()?;
+
+        let file = self.reader.get_ref().try_clone()?;
+
+        crate::RepresentationReader::new(file, offset, length)
+    }
+}

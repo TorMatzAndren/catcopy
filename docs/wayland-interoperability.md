@@ -119,3 +119,37 @@ This diagnostic observer is not yet a production
 synchronization service. Native subscription integration,
 nonblocking payload streaming, backpressure and production
 diagnostic policy remain subsequent implementation boundaries.
+
+## CC1-11C.1 — Direct retained representation access
+
+The native store exposes RepresentationReader through
+SelectionSnapshot::into_representation_reader.
+
+The reader retains the original publication inode through
+an owned descriptor and a validated representation extent.
+
+Positional reads operate relative to the representation.
+They cannot expose native format headers or adjacent
+bundle representations.
+
+Cloned readers retain independent sequential positions.
+Selection replacement, clearing and successful historical
+acknowledgement do not invalidate existing readers.
+
+No additional payload inode or complete intermediate
+representation is created by reader construction.
+
+Existing MIME declarations and selection validation remain
+authoritative. Reader creation does not change selection
+ownership, history eligibility or retention state.
+
+Ordinary streaming does not independently verify SHA-256.
+The existing integrity verification contract is unchanged.
+
+This is a storage primitive, not a graphical protocol
+implementation or a kernel zero-copy guarantee.
+
+Existing X11 and CLI consumers remain unchanged.
+Wayland outgoing streaming will be its first adapter
+integration. Other consumers may adopt it after separate
+qualification.

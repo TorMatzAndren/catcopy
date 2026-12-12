@@ -44,3 +44,7 @@ mod observation_retention;
 mod publication_privacy;
 
 pub use observation_retention::{HistoryPolicy, ObservationChronology};
+
+mod representation_reader;
+
+pub use representation_reader::RepresentationReader;

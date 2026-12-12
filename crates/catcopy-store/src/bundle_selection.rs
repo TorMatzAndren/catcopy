@@ -282,3 +282,22 @@ impl BundleReader {
         Ok(Self { file, index })
     }
 }
+
+impl BundleReader {
+    pub(crate) fn into_representation_reader(
+        mut self,
+        requested: Option<&catcopy_core::MediaType>,
+    ) -> io::Result<crate::RepresentationReader> {
+        use std::io::Seek;
+
+        let mut representation = self.representation(requested)?;
+
+        let length = representation.limit();
+
+        let offset = representation.get_mut().stream_position()?;
+
+        let file = representation.get_ref().try_clone()?;
+
+        crate::RepresentationReader::new(file, offset, length)
+    }
+}
