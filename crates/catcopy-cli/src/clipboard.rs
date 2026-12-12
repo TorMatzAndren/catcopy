@@ -1,7 +1,7 @@
 //! Graphical-session-independent clipboard interface.
 
 use catcopy_core::{MediaType, PayloadId, PayloadKind};
-use catcopy_store::StoreDirectory;
+use catcopy_store::{HistoryPolicy, StoreDirectory};
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -45,6 +45,7 @@ pub fn recognizes(argument: &OsString) -> bool {
                 | "--mime"
                 | "--representation"
                 | "--once"
+                | "--private"
                 | "--id"
                 | "--selection"
                 | "--store"
@@ -56,6 +57,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     let mut operation = None;
     let mut command: Option<Vec<OsString>> = None;
     let mut consume = false;
+    let mut private = false;
     let mut expected_id: Option<PayloadId> = None;
     let mut pending_id: Option<PayloadId> = None;
     let mut selection = None;
@@ -127,6 +129,14 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                         .parse::<PayloadId>()
                         .map_err(|_| invalid("Invalid pending publication identity"))?,
                 );
+            }
+
+            Some("--private") => {
+                if private {
+                    return Err(invalid("Duplicate privacy option"));
+                }
+
+                private = true;
             }
 
             Some("--once") => {
@@ -215,6 +225,22 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
     }
 
     let operation = operation.ok_or_else(|| invalid("No clipboard operation specified"))?;
+
+    if private && !matches!(operation, Operation::Copy) {
+        return Err(invalid("Privacy requires a copy operation"));
+    }
+
+    // Until command-capture privacy is implemented,
+    // reject before executing a potentially sensitive command.
+    if private && command.is_some() {
+        return Err(invalid("Private command capture is not yet supported"));
+    }
+
+    let history = if private {
+        HistoryPolicy::Exclude
+    } else {
+        HistoryPolicy::Configured
+    };
 
     if media_type.is_some()
         && matches!(
@@ -315,7 +341,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     inputs.push((declaration, file));
                 }
 
-                store.copy_bundle(selection, inputs)?;
+                store.copy_bundle_with_history(selection, inputs, history)?;
             } else if let Some(media_type) = media_type.as_ref() {
                 let kind = if media_type.essence() == "text/uri-list" {
                     PayloadKind::FileReference
@@ -325,9 +351,20 @@ pub fn run(arguments: &[OsString]) -> io::Result<()> {
                     PayloadKind::Bytes
                 };
 
-                store.copy_typed_selection(selection, io::stdin().lock(), kind, media_type)?;
+                store.copy_typed_selection_with_history(
+                    selection,
+                    io::stdin().lock(),
+                    kind,
+                    media_type,
+                    history,
+                )?;
             } else {
-                store.copy_selection(selection, io::stdin().lock(), PayloadKind::Bytes)?;
+                store.copy_selection_with_history(
+                    selection,
+                    io::stdin().lock(),
+                    PayloadKind::Bytes,
+                    history,
+                )?;
             }
 
             Ok(())

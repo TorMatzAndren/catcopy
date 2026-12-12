@@ -586,3 +586,37 @@ Native acceptance verifies notification parity,
 idle disconnection and repeated watcher lifetimes.
 
 ClipboardBytes uses the owned subscription mode.
+
+## Explicit native publication privacy
+
+Native copy operations accept --private for stdin,
+typed content and representation bundles.
+
+The option maps to HistoryPolicy::Exclude for the
+individual publication.
+
+Private publications remain accessible through ordinary
+clipboard retrieval.
+
+Private publications do not create pending observation
+references or historical chronology records.
+
+Existing history and concurrent ordinary publications
+remain unaffected.
+
+The configured retention policy is not modified.
+
+Invalid privacy combinations fail explicitly.
+
+Private command capture remains rejected until its
+publication path is qualified.
+
+This option excludes native history retention. It does
+not provide encryption, secure erasure or protection
+against independent clipboard-reading applications.
+
+Compatibility capture, batch exports, SSH transport
+and graphical interoperability require additional
+privacy propagation qualification.
+
+Production activation remains outstanding.
